@@ -109,5 +109,5 @@ fun BoxScope.PortraitThumbnail(model: AppModel, id: PlatformId) {
         shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         failed -> ThumbnailImage(model, id, large = true)
     }
-    if (shown != null) model.positions[id]?.let { ResumeBar(it.fraction) }
+    if (shown != null) model.positions[id]?.let { ResumeBar(it.fraction) } ?: WatchedLabel(model, id)
 }

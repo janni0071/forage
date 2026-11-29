@@ -368,6 +368,19 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
         )
     }
 
+    /** Which of [ids] were already asked about being a Short. */
+    fun shortChecked(ids: Collection<PlatformId>): Set<PlatformId> =
+        ids.map { it.toString() }.chunked(500).flatMap { queries.selectShortChecked(it).executeAsList() }.mapTo(HashSet(), PlatformId::parse)
+
+    /** Notes what the platform said about [id] being a Short. */
+    fun noteShort(id: PlatformId, isShort: Boolean) = queries.upsertShortCheck(id.toString(), isShort, clock().epochSecond)
+
+    /** The videos known to be Shorts. */
+    fun shortIds(): Set<PlatformId> = queries.selectShorts().executeAsList().mapTo(HashSet(), PlatformId::parse)
+
+    /** Every video in the history. */
+    fun watchedIds(): Set<PlatformId> = queries.selectWatchedIds().executeAsList().mapTo(HashSet(), PlatformId::parse)
+
     /** How many different videos the history holds. */
     fun watchedVideoCount(): Long = queries.countWatchedVideos().executeAsOne()
 

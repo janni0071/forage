@@ -144,6 +144,8 @@ private fun LibraryList(model: AppModel) {
                 val listState = rememberLazyListState()
                 ScrollToTopOn("${model.listSort}/${model.stateFilter}/${model.query}", listState)
                 val history = model.currentSource == LibrarySource.History
+                // Everything in the history was watched: no label saying so on each.
+                androidx.compose.runtime.CompositionLocalProvider(LocalHideWatched provides history) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -173,6 +175,7 @@ private fun LibraryList(model: AppModel) {
                     } else {
                         items(visible, key = { it.id.toString() }) { r -> row(r, false) }
                     }
+                }
                 }
                 Scrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             } else if (model.libraryGrid) {

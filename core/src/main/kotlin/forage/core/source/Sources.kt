@@ -39,6 +39,8 @@ class Sources(val members: List<ExtractorSource>) : ExtractorSource {
         byPlatform[id.platform]?.thumbnailUrl(id, large, fresh)
 
     override fun portraitThumbnailUrl(id: PlatformId): String? = byPlatform[id.platform]?.portraitThumbnailUrl(id)
+    override fun checkShort(id: PlatformId): Boolean? = byPlatform[id.platform]?.checkShort(id)
+    override fun channelShorts(channel: PlatformId, name: String?): List<VideoStub> = byPlatform[channel.platform]?.channelShorts(channel, name).orEmpty()
 
     override fun thumbnailUrls(id: PlatformId, large: Boolean, fresh: Boolean): List<String> =
         byPlatform[id.platform]?.thumbnailUrls(id, large, fresh).orEmpty()

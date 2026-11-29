@@ -84,12 +84,13 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                 }
             }
 
-            if (model.uploads.isNotEmpty()) {
+            val uploads = model.uploads.filter { !it.video.isShort }
+            if (uploads.isNotEmpty()) {
                 val newCount = model.newUploads
                 item { SectionTitle(if (newCount > 0) "New from your subscriptions · $newCount" else "From your subscriptions", "All") { model.go(Screen.SUBSCRIPTIONS) } }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(model.uploads.take(12), key = { it.video.id.toString() }) { u ->
+                        items(uploads.take(12), key = { it.video.id.toString() }) { u ->
                             val v = u.video
                             VideoTile(model, v.id, v.title, listOfNotNull(v.channelName, formatAge(v.uploadedAt)).joinToString("  ·  "), v.durationSeconds, tile) {
                                 model.showVideo(v)
@@ -115,7 +116,8 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
 
             if (model.recentlyWatched.isNotEmpty()) {
                 item { SectionTitle("Recently watched", "History") { model.openLibrary(LibraryView.LIST, LibrarySource.History) } }
-                item {
+                // All watched: no "Watched" on each.
+                item { androidx.compose.runtime.CompositionLocalProvider(LocalHideWatched provides true) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(model.recentlyWatched, key = { it.id.toString() }) { row ->
                             VideoTile(model, row.id, row.title, listOfNotNull(row.channelName, formatAge(row.lastSeen)).joinToString("  ·  "), row.durationSeconds, tile) {
@@ -123,7 +125,7 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                             }
                         }
                     }
-                }
+                } }
             }
 
             if (model.following.isNotEmpty()) {

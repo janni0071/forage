@@ -200,6 +200,43 @@ class YouTubeSource : ExtractorSource {
         return doc.wholeText().trim()
     }
 
+    /**
+     * YouTube's lists don't say which videos are Shorts, but its Shorts address does: a Short opens
+     * there, any other video is sent on to its watch page. Asked with the consent cookie, so a
+     * visitor from the EU isn't sent to the consent page instead (which would tell nothing).
+     */
+    override fun checkShort(id: PlatformId): Boolean? {
+        if (id.platform != platform) return null
+        val connection = java.net.URI("https://www.youtube.com/shorts/${id.id}").toURL().openConnection() as java.net.HttpURLConnection
+        return try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0")
+            connection.setRequestProperty("Cookie", "SOCS=CAI")
+            val status = connection.responseCode
+            val location = connection.getHeaderField("Location").orEmpty()
+            when {
+                status == 200 -> true
+                status in 300..399 && "/watch" in location -> false
+                else -> null
+            }
+        } catch (e: java.io.IOException) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** The Shorts tab of a channel: its latest Shorts, which its videos tab leaves out. */
+    override fun channelShorts(channel: PlatformId, name: String?): List<VideoStub> = guarded("Shorts of ${name ?: channel.id}") {
+        require(channel.platform == platform) { "Not a YouTube channel: $channel" }
+        val info = ChannelInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/channel/${channel.id}")
+        val tab = info.tabs.firstOrNull { ChannelTabs.SHORTS in it.contentFilters } ?: return@guarded emptyList()
+        stubs(ChannelTabInfo.getInfo(ServiceList.YouTube, tab).relatedItems)
+            .map { it.copy(isShort = true, channel = it.channel ?: channel, channelName = it.channelName ?: info.name) }
+    }
+
     /** Shorts have an upright picture (1080×1920) next to the usual wide ones. */
     override fun portraitThumbnailUrl(id: PlatformId): String? =
         if (id.platform != platform) null else "https://i.ytimg.com/vi/${id.id}/oar2.jpg"

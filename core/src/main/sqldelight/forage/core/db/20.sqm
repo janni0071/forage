@@ -1,0 +1,6 @@
+-- Version 21: which videos are Shorts, as YouTube answered when asked (its own lists rarely say).
+CREATE TABLE IF NOT EXISTS short_check (
+    video_id TEXT NOT NULL PRIMARY KEY,
+    is_short INTEGER AS kotlin.Boolean NOT NULL,
+    checked_at INTEGER NOT NULL
+);

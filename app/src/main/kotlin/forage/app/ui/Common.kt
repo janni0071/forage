@@ -275,7 +275,28 @@ fun BoxScope.ThumbnailImage(
     }
     if (preview) PreviewFrames(model, id, zoom)
     // How far it got, where it was left off in Forage's player (the preview has its own bar).
-    else model.positions[id]?.let { ResumeBar(it.fraction) }
+    else model.positions[id]?.let { ResumeBar(it.fraction) } ?: WatchedLabel(model, id)
+}
+
+/** Lists where every video was watched (the history) leave out the "Watched" label. */
+val LocalHideWatched = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * A small "Watched" in the corner of a video in the history that has no position to show as a bar
+ * (opened before Forage kept them, or in another app): you've seen it, without claiming to the end.
+ */
+@Composable
+internal fun BoxScope.WatchedLabel(model: AppModel, id: PlatformId) {
+    if (LocalHideWatched.current || id !in model.watchedIds) return
+    Text(
+        "Watched",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        maxLines = 1,
+        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 /** A thin bar along the bottom of a thumbnail: how much of the video was watched. */

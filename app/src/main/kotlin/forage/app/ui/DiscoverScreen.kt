@@ -109,15 +109,19 @@ fun DiscoverScreen(model: AppModel) {
                         val shorts = if (model.offersShorts) model.picks.filter { it.isShort } else emptyList()
                         val wide = model.picks - shorts.toSet()
                         items(wide.take(SHORTS_AFTER), key = { it.pick.position }) { PickCard(model, it) }
-                        if (shorts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "shorts") {
-                            ShortsShelf(model, shorts.map { view ->
-                                ShortItem(view.pick.video, view.pick.title, view.pick.channelName, view.pick.durationSeconds, { model.showPick(view.pick) }) {
-                                    Action(Icons.Outlined.ThumbUp, null, Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
-                                    Action(Icons.Outlined.Block, null, Feedback.NOT_INTERESTED in view.feedback) { model.feedback(view, Feedback.NOT_INTERESTED) }
-                                    val saved = Feedback.SAVED in view.feedback
-                                    Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
-                                }
-                            })
+                        // The batch's own Shorts, then new ones from the channels you follow.
+                        val shortItems = shorts.map { view ->
+                            ShortItem(view.pick.video, view.pick.title, view.pick.channelName, view.pick.durationSeconds, { model.showPick(view.pick) }) {
+                                Action(Icons.Outlined.ThumbUp, null, Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
+                                Action(Icons.Outlined.Block, null, Feedback.NOT_INTERESTED in view.feedback) { model.feedback(view, Feedback.NOT_INTERESTED) }
+                                val saved = Feedback.SAVED in view.feedback
+                                Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
+                            }
+                        } + model.followedShorts.filter { s -> shorts.none { it.pick.video == s.id } }.map { stub ->
+                            ShortItem(stub.id, stub.title, stub.channelName, stub.durationSeconds, { model.showVideo(stub) })
+                        }
+                        if (shortItems.isNotEmpty() && model.offersShorts) item(span = { GridItemSpan(maxLineSpan) }, key = "shorts") {
+                            ShortsShelf(model, shortItems)
                         }
                         items(wide.drop(SHORTS_AFTER), key = { it.pick.position }) { PickCard(model, it) }
                     }
@@ -152,7 +156,7 @@ private fun Header(model: AppModel) {
     ) {
         ToggleChip(if (model.isPrivate) "Search online" else "Search YouTube", search) { search = it; model.settings.searchYouTube = it }
         // Only where Shorts can turn up: the vault without YouTube has none.
-        if (model.offersShorts) ToggleChip("Shorts", shorts) { shorts = it; model.settings.showShorts = it }
+        if (model.offersShorts) ToggleChip("Shorts", shorts) { shorts = it; model.changeShowShorts(it) }
         // In the vault with YouTube too: which platform's videos to suggest.
         if (model.isPrivate && model.searchPlatforms.size > 1) {
             Spacer(Modifier.width(6.dp))

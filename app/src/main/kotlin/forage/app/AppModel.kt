@@ -738,8 +738,11 @@ class AppModel(
     private fun loadUploads() {
         // Marked "not interested" (say, someone else's video carrying their name as a tag): not shown.
         val rejected = profiles.entries(profile, VideoState.NOT_INTERESTED).mapTo(HashSet()) { it.video }
+        // Shorts (from channels' Shorts tabs, or found out to be) are marked, and left out unless shown.
         uploads = library.uploads().filter { it.video.id !in rejected }
-        newUploads = uploads.count { it.isNew }
+            .map { if (it.video.id in shortIds && !it.video.isShort) it.copy(video = it.video.copy(isShort = true)) else it }
+            .filter { settings.showShorts || !it.video.isShort }
+        newUploads = uploads.count { it.isNew && !it.video.isShort }
     }
 
     /**
@@ -767,7 +770,14 @@ class AppModel(
                     for ((i, channel) in due.withIndex()) {
                         if (i > 0) delay(FEED_PAUSE_MILLIS)
                         try {
-                            library.storeFeed(channel.channel, source.channelFeed(channel.channel, channel.name))
+                            val feed = source.channelFeed(channel.channel, channel.name)
+                            // With Shorts shown, the channel's Shorts tab too (its videos tab leaves them out).
+                            val shorts = if (settings.showShorts) {
+                                runCatching { source.channelShorts(channel.channel, channel.name) }.getOrDefault(emptyList()).take(SHORTS_PER_CHANNEL)
+                            } else emptyList()
+                            shorts.forEach { library.noteShort(it.id, true) }
+                            if (shorts.isNotEmpty()) shortIds = shortIds + shorts.map { it.id }
+                            library.storeFeed(channel.channel, feed.copy(videos = feed.videos + shorts), keep = 30 + shorts.size)
                         } catch (e: SourceException.Blocked) {
                             // The platform is refusing for now; the rest can wait for the next check.
                             blocked = e.message
@@ -1527,6 +1537,8 @@ class AppModel(
 
     /** Loads everything shown on screen. */
     suspend fun reload() = withContext(io) {
+        shortIds = library.shortIds()
+        watchedIds = library.watchedIds()
         if (screen == Screen.HOME) refreshFeeds()
         loadSources()
         loadProfiles()
@@ -2042,6 +2054,65 @@ class AppModel(
     /** The private vault's own site, where this version of Forage has one (Full); what's offered for it still needs the vault. */
     val vaultSite: VaultSite? get() = Edition.vaultSite
 
+    /** Videos known to be Shorts (the platform's lists rarely say; see [checkShorts]). */
+    var shortIds by mutableStateOf<Set<PlatformId>>(emptySet())
+        private set
+
+    /** Every video in the history, for the "Watched" label on thumbnails without a position. */
+    var watchedIds by mutableStateOf<Set<PlatformId>>(emptySet())
+        private set
+
+    private fun withShortKnown(stub: VideoStub) = if (!stub.isShort && stub.id in shortIds) stub.copy(isShort = true) else stub
+
+    /**
+     * Asks the platform which of [videos] are Shorts, in the background: only those up to three
+     * minutes long (no Short is longer) not asked before, the answer kept for good. [then] runs
+     * when something was found out.
+     */
+    private fun checkShorts(videos: List<Pair<PlatformId, Long?>>, then: () -> Unit = {}) {
+        val candidates = videos.filter { (id, length) -> length != null && length in 1..MAX_SHORT_SECONDS && id !in shortIds }
+        if (candidates.isEmpty()) return
+        launchQuiet {
+            val asked = withContext(Dispatchers.IO) { library.shortChecked(candidates.map { it.first }) }
+            val found = ArrayList<PlatformId>()
+            for ((id, _) in candidates.filter { it.first !in asked }.take(SHORT_CHECKS)) {
+                val short = withContext(Dispatchers.IO) { runCatching { source.checkShort(id) }.getOrNull() } ?: continue
+                library.noteShort(id, short)
+                if (short) found += id
+                delay(150)
+            }
+            if (found.isNotEmpty()) {
+                shortIds = shortIds + found
+                then()
+            }
+        }
+    }
+
+    /**
+     * After a batch: picks that turn out to be Shorts move to the Shorts row, or, with Shorts not
+     * shown, leave the batch.
+     */
+    private fun checkPickShorts() = checkShorts(picks.map { it.pick.video to it.pick.durationSeconds }) {
+        if (!settings.showShorts) {
+            val kept = profiles.picks(profile).filter { it.video !in shortIds }.mapIndexed { i, p -> p.copy(position = i + 1) }
+            profiles.savePicks(profile, kept)
+        }
+        loadPicks()
+    }
+
+    /** Shorts switched on or off (Discover's chip, which search and Subscriptions follow too). */
+    fun changeShowShorts(on: Boolean) {
+        settings.showShorts = on
+        launchQuiet { loadUploads() }
+        // The channels' Shorts tabs are looked up only while Shorts are shown.
+        if (on) refreshFeeds(force = true)
+    }
+
+    /** Shorts from the channels you follow, newest first, not yet watched: Discover's Shorts row adds them. */
+    val followedShorts: List<VideoStub>
+        get() = if (!settings.showShorts) emptyList()
+        else uploads.filter { it.video.isShort && it.video.id !in watchedIds }.map { it.video }.take(FOLLOWED_SHORTS)
+
     /** Whether Shorts can turn up here: YouTube is among the platforms searched (the vault without it has none). */
     val offersShorts: Boolean get() = searchPlatforms.any { it.first == Platforms.YOUTUBE }
 
@@ -2160,7 +2231,10 @@ class AppModel(
                 val (results, included) = withContext(io) {
                     target.search(q) to profiles.entries(profile, VideoState.LIKED).mapTo(HashSet()) { it.video }
                 }
-                searchResults = results.filter { settings.showShorts || !it.isShort }
+                searchResults = results.map(::withShortKnown).filter { settings.showShorts || !it.isShort }
+                checkShorts(results.map { it.id to it.durationSeconds }) {
+                    searchResults = searchResults.map(::withShortKnown).filter { settings.showShorts || !it.isShort }
+                }
                 searchLiked = included
                 if (results.isEmpty()) searchProblem = "Nothing found for \"$q\""
             } catch (e: CancellationException) {
@@ -2291,6 +2365,7 @@ class AppModel(
     private fun runQuickPicks() = runJob("Finding quick picks") {
         val found = QuickPicks(cache, library, profiles, suggestingSource(), settings.showShorts, platforms = suggestedPlatforms()).run(profile)
         loadPicks()
+        checkPickShorts()
         discoverNote = if (found.isEmpty()) null else "${found.size} quick picks"
         topicsCurrent = false
         if (found.isEmpty()) "Nothing to pick from yet: import your history, follow a few channels or like a few videos"
@@ -2382,6 +2457,7 @@ class AppModel(
                 if (result.searchFailures.isNotEmpty()) add("${result.searchFailures.size} searches failed")
             }.joinToString(" · ")
             loadPicks()
+            checkPickShorts()
             "Found ${result.picks.size} recommendations"
         } catch (e: EmptyProfileException) {
             "${e.message}. Like a few videos, then fetch their details."
@@ -2730,6 +2806,7 @@ class AppModel(
             states, meta,
         )
         historySize = library.watchedVideoCount()
+        watchedIds = library.watchedIds()
         following = library.following()
         loadUploads()
         knownPictures()
@@ -2747,7 +2824,7 @@ class AppModel(
                 if (states[p.video] == VideoState.LIKED) add(Feedback.LIKE)
                 if (states[p.video] == VideoState.NOT_INTERESTED) add(Feedback.NOT_INTERESTED)
                 if (p.video in saved) add(Feedback.SAVED)
-            }, isShort = cache.video(p.video)?.metadata?.isShort ?: library.video(p.video)?.isShort ?: false)
+            }, isShort = p.video in shortIds || cache.video(p.video)?.metadata?.isShort == true || library.video(p.video)?.isShort == true)
         }
     }
 
@@ -2906,6 +2983,14 @@ class AppModel(
     }
 
     companion object {
+        /** No Short is longer than this: longer videos aren't asked about. */
+        private const val MAX_SHORT_SECONDS = 180L
+        /** At most this many videos asked about being Shorts at a time. */
+        private const val SHORT_CHECKS = 40
+        /** Shorts kept from each followed channel's Shorts tab. */
+        private const val SHORTS_PER_CHANNEL = 10
+        /** Shorts from followed channels in Discover's Shorts row. */
+        private const val FOLLOWED_SHORTS = 12
         /** Tries at getting the model ready (a minute apart) before waiting for Find recommendations. */
         private const val MODEL_ATTEMPTS = 5
         /** Likes beyond this many videos without details wait for "Fetch details". */

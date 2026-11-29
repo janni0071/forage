@@ -161,6 +161,26 @@ CREATE TABLE pick (
 );
 
 -- Insert-then-update instead of ON CONFLICT, which older Android SQLite versions lack.
+-- Which videos are Shorts, as the platform answered when asked (its lists rarely say). A cache:
+-- not synced, and asked again only if lost.
+CREATE TABLE short_check (
+    video_id TEXT NOT NULL PRIMARY KEY,
+    is_short INTEGER AS kotlin.Boolean NOT NULL,
+    checked_at INTEGER NOT NULL
+);
+
+upsertShortCheck:
+INSERT OR REPLACE INTO short_check VALUES (?, ?, ?);
+
+selectShortChecked:
+SELECT video_id FROM short_check WHERE video_id IN ?;
+
+selectShorts:
+SELECT video_id FROM short_check WHERE is_short = 1;
+
+selectWatchedIds:
+SELECT DISTINCT video_id FROM watch_event;
+
 insertLibraryVideo:
 INSERT OR IGNORE INTO library_video (id, added_at) VALUES (?, ?);
 

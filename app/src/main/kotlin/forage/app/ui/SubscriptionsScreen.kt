@@ -66,7 +66,10 @@ fun SubscriptionsScreen(model: AppModel) {
     val listState = rememberLazyListState()
     val following = model.following
     val channel = model.feedChannel
-    val shown = model.uploads.filter { channel == null || it.video.channel == channel }
+    val all = model.uploads.filter { channel == null || it.video.channel == channel }
+    // Shorts (shown only when switched on) go upright in a row of their own above the videos.
+    val shortUploads = all.filter { it.video.isShort }
+    val shown = all.filter { !it.video.isShort }
     val saved = model.later.mapTo(HashSet()) { it.id }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -92,7 +95,13 @@ fun SubscriptionsScreen(model: AppModel) {
                 model.managingFollowing -> item { ManageList(model) }
                 else -> {
                     item { People(model) }
-                    if (shown.isEmpty()) {
+                    if (shortUploads.isNotEmpty()) item(key = "shorts") {
+                        ShortsShelf(
+                            model, shortUploads.map { u -> ShortItem(u.video.id, u.video.title, u.video.channelName, u.video.durationSeconds, { model.showVideo(u.video) }) },
+                            Modifier.padding(top = 12.dp, bottom = 8.dp),
+                        )
+                    }
+                    if (shown.isEmpty() && shortUploads.isEmpty()) {
                         item {
                             Text(
                                 if (model.checkingFeeds) "Looking up their latest uploads…" else "No uploads found yet. Refresh to look them up.",

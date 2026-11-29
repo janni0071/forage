@@ -41,6 +41,12 @@ interface ExtractorSource {
      * Every preview image the platform offers for the video, best first: callers try the next
      * when one won't load. Most platforms have just the one from [thumbnailUrl].
      */
+    /** Whether [id] is a Short, asking the platform: null where it can't tell (or has none). */
+    fun checkShort(id: PlatformId): Boolean? = null
+
+    /** A channel's latest Shorts, where the platform keeps them apart from its videos; empty otherwise. */
+    fun channelShorts(channel: PlatformId, name: String?): List<VideoStub> = emptyList()
+
     /** A Short's upright picture (9:16), where the platform has one; null otherwise. */
     fun portraitThumbnailUrl(id: PlatformId): String? = null
 

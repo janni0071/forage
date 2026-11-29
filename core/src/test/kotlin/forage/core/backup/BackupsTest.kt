@@ -79,6 +79,7 @@ class BackupsTest {
         // The library as version 15 had it: no playback positions yet.
         val old = fresh()
         old.execute(null, "DROP TABLE playback_position", 0)
+        old.execute(null, "DROP TABLE short_check", 0)
         old.execute(null, "PRAGMA user_version = 15", 0)
         LibraryStore(ForageDatabase(old)).saveForLater(PlatformId.youtube("ccccccccccc"))
         val bytes = ByteArrayOutputStream().also { Backups.write(old, it, null) }.toByteArray()
