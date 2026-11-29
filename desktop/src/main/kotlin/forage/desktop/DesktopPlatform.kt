@@ -64,7 +64,8 @@ object DesktopPlatform : Platform {
             stop(previous.process)
         }
         val socket = if (watching != null && reportsBack(player, id)) MpvWatcher.newSocket() else null
-        val process = Players.open(player, id, url, socket?.let { mpvReportArgs(it, watching?.startAt) }.orEmpty()) ?: return
+        val args = socket?.let { mpvReportArgs(it, watching?.startAt) + Players.startArgs(watching?.startAt) }.orEmpty()
+        val process = Players.open(player, id, url, args) ?: return
         val replaced = java.util.concurrent.atomic.AtomicBoolean(false)
         if (player == Player.MPV) lastMpv = Started(process, replaced)
         // The private vault has no log (nothing about its videos on disk): what the player says is
@@ -270,7 +271,7 @@ private fun stop(process: Process) {
 /**
  * Why mpv was stopped after [seconds] without playing, from its last lines: with its sound open
  * but no video output ("VO:"), the first picture never came (mpv on Wayland shows its window only
- * with it). Seen on one desktop, with and without hardware decoding, so not taken to be either.
+ * with it). Seen resuming far into a VP9 video (see [Players.RESUME_FORMAT]), now avoided; kept for what else may do it.
  */
 internal fun stuckExplanation(lines: List<String>, seconds: Long): String {
     val sound = lines.any { it.startsWith("AO:") }

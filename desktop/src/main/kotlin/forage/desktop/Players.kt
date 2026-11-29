@@ -52,7 +52,20 @@ object Players {
         "--quiet",
         // How it opens its window, step by step: where that hangs, the log shows it.
         "--msg-level=vo=v,ytdl_hook=v",
-        "--ytdl-format=bestvideo[vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/bestvideo+bestaudio/best")
+        "--ytdl-format=$FORMATS")
+
+    private const val FORMATS = "bestvideo[vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/bestvideo+bestaudio/best"
+
+    /**
+     * Resuming (`--start`), H.264 first: YouTube's VP9 of a long video could be started at the
+     * beginning but not an hour in (seen at 1:07:15 of a 1:30 video: the sound came, the first
+     * picture never did, with or without hardware decoding), where its H.264 played at once.
+     * H.264 goes up to 1080p on YouTube. Later on mpv's command line, so it wins over [MPV_ARGS].
+     */
+    internal const val RESUME_FORMAT = "--ytdl-format=bestvideo[vcodec^=avc1]+bestaudio/$FORMATS"
+
+    /** What mpv gets on top of [MPV_ARGS] for where it starts: nothing from the beginning. */
+    fun startArgs(startAt: Long?): List<String> = if (startAt != null && startAt > 0) listOf(RESUME_FORMAT) else emptyList()
 
     private const val FREETUBE_FLATPAK = "io.freetubeapp.FreeTube"
     const val MPV_FLATPAK = "io.mpv.Mpv"

@@ -16,3 +16,15 @@ class StuckPlayerTest {
         assertTrue("didn't start playing within 90 seconds" in text)
     }
 }
+
+class ResumeFormatTest {
+    @Test
+    fun resumingAsksForH264FirstAndFromTheStartNothingChanges() {
+        kotlin.test.assertEquals(emptyList(), Players.startArgs(null))
+        kotlin.test.assertEquals(emptyList(), Players.startArgs(0))
+        val args = Players.startArgs(4035)
+        assertTrue(args.single().startsWith("--ytdl-format=bestvideo[vcodec^=avc1]+bestaudio/"))
+        // The usual choice stays as the fallback (Pornhub, or a video without H.264).
+        assertTrue(args.single().endsWith(Players.MPV_ARGS.last().removePrefix("--ytdl-format=")))
+    }
+}
