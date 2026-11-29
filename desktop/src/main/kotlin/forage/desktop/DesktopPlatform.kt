@@ -69,7 +69,7 @@ object DesktopPlatform : Platform {
         if (player == Player.MPV) lastMpv = Started(process, replaced)
         // The private vault has no log (nothing about its videos on disk): what the player says is
         // then kept in memory only, for as long as it's needed to say why it failed.
-        val output = PlayerOutput(process, log)
+        val output = PlayerOutput(process, log, header = runCatching { process.info().commandLine().orElse(null) }.getOrNull()?.let { "Started: $it" })
         val failed = failed@{ code: Int ->
             if (replaced.get()) return@failed
             val lines = output.tail()
@@ -203,7 +203,7 @@ fun DesktopModel(
  * kept in memory, for the error dialog. Status lines a player redraws (mpv's "AV: 00:03:25 / ...")
  * say nothing and are left out.
  */
-class PlayerOutput(process: Process, log: File?) {
+class PlayerOutput(process: Process, log: File?, header: String? = null) {
     private val last = ArrayDeque<String>()
     private val finished = java.util.concurrent.CountDownLatch(1)
 
@@ -212,6 +212,7 @@ class PlayerOutput(process: Process, log: File?) {
             try {
                 val writer = log?.let { runCatching { it.parentFile?.mkdirs(); it.bufferedWriter() }.getOrNull() }
                 writer.use {
+                    if (header != null) writer?.apply { write(header); newLine(); flush() }
                     // mpv ends its status lines with a carriage return; reading lines splits on it too.
                     process.inputStream.bufferedReader().forEachLine { raw ->
                         val line = raw.trim()
@@ -268,16 +269,16 @@ private fun stop(process: Process) {
 
 /**
  * Why mpv was stopped after [seconds] without playing, from its last lines: with its sound open
- * but no video output ("VO:"), it had the video and couldn't open its window, which is about mpv
- * and the graphics setup, not the video.
+ * but no video output ("VO:"), the first picture never came (mpv on Wayland shows its window only
+ * with it). Seen on one desktop, with and without hardware decoding, so not taken to be either.
  */
 internal fun stuckExplanation(lines: List<String>, seconds: Long): String {
     val sound = lines.any { it.startsWith("AO:") }
     val window = lines.any { it.startsWith("VO:") }
     return if (sound && !window) {
-        "mpv had the video but didn't open its window within $seconds seconds, so Forage stopped it. " +
-            "That's mpv and your graphics setup rather than the video: if it keeps happening, run " +
-            "mpv on any video in a terminal to see whether it opens a window there."
+        "mpv had the sound ready, but the first picture of the video didn't come within $seconds " +
+            "seconds, so Forage stopped it (its window opens with that picture). Try again; if it " +
+            "keeps happening with this video, what it said is below."
     } else {
         "mpv didn't start playing within $seconds seconds, so Forage stopped it. Try again; if it " +
             "keeps happening, what it said is below."

@@ -5,9 +5,9 @@ import kotlin.test.assertTrue
 
 class StuckPlayerTest {
     @Test
-    fun soundButNoWindowIsExplainedAsTheWindow() {
+    fun soundButNoPictureIsExplainedSo() {
         val lines = listOf("(+) Video --vid=1 (*) (vp9 1920x1080 30.000fps)", "(+) Audio --aid=1 (*) (opus 2ch 48000Hz)", "AO: [pipewire] 48000Hz stereo 2ch floatp")
-        assertTrue("didn't open its window" in stuckExplanation(lines, 90))
+        assertTrue("the first picture of the video didn't come" in stuckExplanation(lines, 90))
     }
 
     @Test
