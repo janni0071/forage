@@ -56,12 +56,22 @@ object DesktopPlatform : Platform {
         player == Player.MPV && Players.problem(Player.MPV) == null
 
     override fun openVideo(id: PlatformId, url: String, player: Player, log: File?, report: (String) -> Unit, watching: forage.app.Watching?) {
+        // One mpv at a time: one still getting (or stuck on) the last video is closed first, so
+        // they can't pile up and all start playing later.
+        if (player == Player.MPV) lastMpv?.let { previous ->
+            lastMpv = null
+            previous.replaced.set(true)
+            stop(previous.process)
+        }
         val socket = if (watching != null && reportsBack(player, id)) MpvWatcher.newSocket() else null
         val process = Players.open(player, id, url, socket?.let { mpvReportArgs(it, watching?.startAt) }.orEmpty()) ?: return
+        val replaced = java.util.concurrent.atomic.AtomicBoolean(false)
+        if (player == Player.MPV) lastMpv = Started(process, replaced)
         // The private vault has no log (nothing about its videos on disk): what the player says is
         // then kept in memory only, for as long as it's needed to say why it failed.
         val output = PlayerOutput(process, log)
-        val failed = { code: Int ->
+        val failed = failed@{ code: Int ->
+            if (replaced.get()) return@failed
             val lines = output.tail()
             val tail = lines.joinToString("\n")
             report(
@@ -88,10 +98,25 @@ object DesktopPlatform : Platform {
             Thread {
                 val since = System.nanoTime()
                 var told = false
-                while (process.isAlive && !started.get()) {
-                    if (!told && System.nanoTime() - since > TimeUnit.SECONDS.toNanos(STILL_STARTING_SECONDS)) {
+                while (process.isAlive && !started.get() && !replaced.get()) {
+                    val waited = System.nanoTime() - since
+                    if (!told && waited > TimeUnit.SECONDS.toNanos(STILL_STARTING_SECONDS)) {
                         told = true
                         watching.stillStarting()
+                    }
+                    if (waited > TimeUnit.SECONDS.toNanos(GIVE_UP_SECONDS)) {
+                        // Stuck (seen: mpv with the video and its sound, but never a window): stopped,
+                        // rather than left to start playing by surprise minutes later.
+                        replaced.set(true)
+                        stop(process)
+                        val lines = output.tail()
+                        val tail = lines.joinToString("\n")
+                        report(
+                            stuckExplanation(lines, GIVE_UP_SECONDS) +
+                                (if (tail.isNotEmpty()) "\n\nWhat it said last:\n$tail" else "") +
+                                (log?.let { "\n\nEverything it said is in ${it.path}" } ?: ""),
+                        )
+                        return@Thread
                     }
                     Thread.sleep(200)
                 }
@@ -220,6 +245,44 @@ class PlayerOutput(process: Process, log: File?) {
 
 /** After this long without playing, a player is said to be still getting the video. */
 private const val STILL_STARTING_SECONDS = 25L
+
+/** After this long without playing, mpv is taken to be stuck, and stopped. */
+private const val GIVE_UP_SECONDS = 90L
+
+/** The mpv Forage started last, while it may still be running. */
+@Volatile
+private var lastMpv: Started? = null
+
+private class Started(val process: Process, val replaced: java.util.concurrent.atomic.AtomicBoolean)
+
+/** Stops a player and what it started (yt-dlp), forcibly if it doesn't go within a few seconds. */
+private fun stop(process: Process) {
+    val children = runCatching { process.descendants().toList() }.getOrDefault(emptyList())
+    process.destroy()
+    children.forEach { it.destroy() }
+    Thread {
+        if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
+        children.filter { it.isAlive }.forEach { it.destroyForcibly() }
+    }.apply { isDaemon = true }.start()
+}
+
+/**
+ * Why mpv was stopped after [seconds] without playing, from its last lines: with its sound open
+ * but no video output ("VO:"), it had the video and couldn't open its window, which is about mpv
+ * and the graphics setup, not the video.
+ */
+internal fun stuckExplanation(lines: List<String>, seconds: Long): String {
+    val sound = lines.any { it.startsWith("AO:") }
+    val window = lines.any { it.startsWith("VO:") }
+    return if (sound && !window) {
+        "mpv had the video but didn't open its window within $seconds seconds, so Forage stopped it. " +
+            "That's mpv and your graphics setup rather than the video: if it keeps happening, run " +
+            "mpv on any video in a terminal to see whether it opens a window there."
+    } else {
+        "mpv didn't start playing within $seconds seconds, so Forage stopped it. Try again; if it " +
+            "keeps happening, what it said is below."
+    }
+}
 
 /** What a player's last lines mean, where it's a known case worth explaining (the vault's site's cases); null otherwise. */
 internal fun explainPlayerFailure(lines: List<String>): String? = forage.app.Edition.vaultSite?.explainPlayerFailure(lines)

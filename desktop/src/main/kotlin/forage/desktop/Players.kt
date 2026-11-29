@@ -50,6 +50,8 @@ object Players {
     internal val MPV_ARGS = listOf(
         // No status line redrawn several times a second: what it says is then what matters.
         "--quiet",
+        // How it opens its window, step by step: where that hangs, the log shows it.
+        "--msg-level=vo=v",
         "--ytdl-format=bestvideo[vcodec!^=av01]+bestaudio/best[vcodec!^=av01]/bestvideo+bestaudio/best")
 
     private const val FREETUBE_FLATPAK = "io.freetubeapp.FreeTube"
