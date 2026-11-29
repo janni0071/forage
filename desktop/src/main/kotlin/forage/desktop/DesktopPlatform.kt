@@ -55,7 +55,10 @@ object DesktopPlatform : Platform {
     override fun reportsBack(player: Player, id: PlatformId) =
         player == Player.MPV && Players.problem(Player.MPV) == null
 
-    override fun openVideo(id: PlatformId, url: String, player: Player, log: File?, report: (String) -> Unit, watching: forage.app.Watching?) {
+    override fun openVideo(id: PlatformId, url: String, player: Player, log: File?, report: (String) -> Unit, watching: forage.app.Watching?) =
+        start(id, url, player, log, report, watching, softwareDecoding)
+
+    private fun start(id: PlatformId, url: String, player: Player, log: File?, report: (String) -> Unit, watching: forage.app.Watching?, software: Boolean) {
         // One mpv at a time: one still getting (or stuck on) the last video is closed first, so
         // they can't pile up and all start playing later.
         if (player == Player.MPV) lastMpv?.let { previous ->
@@ -64,8 +67,12 @@ object DesktopPlatform : Platform {
             stop(previous.process)
         }
         val socket = if (watching != null && reportsBack(player, id)) MpvWatcher.newSocket() else null
-        val process = Players.open(player, id, url, socket?.let { mpvReportArgs(it, watching?.startAt) }.orEmpty()) ?: return
+        val args = socket?.let { mpvReportArgs(it, watching?.startAt) }.orEmpty() +
+            (if (player == Player.MPV && software) listOf("--hwdec=no") else emptyList())
+        val process = Players.open(player, id, url, args) ?: return
         val replaced = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Set when this mpv is stopped to start the same video again: its closing isn't the video's.
+        val retried = java.util.concurrent.atomic.AtomicBoolean(false)
         if (player == Player.MPV) lastMpv = Started(process, replaced)
         // The private vault has no log (nothing about its videos on disk): what the player says is
         // then kept in memory only, for as long as it's needed to say why it failed.
@@ -92,7 +99,7 @@ object DesktopPlatform : Platform {
                     if (started.compareAndSet(false, true)) watching.started()
                     watching.position(seconds, duration)
                 },
-                watching.closed,
+                { if (!retried.get()) watching.closed() },
             )
             MpvWatcher(socket, reporting, alive = process::isAlive).start()
             Thread {
@@ -103,6 +110,18 @@ object DesktopPlatform : Platform {
                     if (!told && waited > TimeUnit.SECONDS.toNanos(STILL_STARTING_SECONDS)) {
                         told = true
                         watching.stillStarting()
+                    }
+                    if (!software && output.stalledDecoding(TimeUnit.SECONDS.toNanos(STALLED_DECODING_SECONDS))) {
+                        // Seen with Intel's hardware decoding while the desktop ran on an NVIDIA card:
+                        // the sound ready, the first picture never decoded. Without hardware decoding
+                        // it plays, so this video starts again that way, and so do the next ones
+                        // while Forage runs.
+                        softwareDecoding = true
+                        retried.set(true)
+                        replaced.set(true)
+                        stop(process)
+                        start(id, url, player, log, report, watching, software = true)
+                        return@Thread
                     }
                     if (waited > TimeUnit.SECONDS.toNanos(GIVE_UP_SECONDS)) {
                         // Stuck (seen: mpv with the video and its sound, but never a window): stopped,
@@ -216,6 +235,7 @@ class PlayerOutput(process: Process, log: File?) {
                     process.inputStream.bufferedReader().forEachLine { raw ->
                         val line = raw.trim()
                         if (line.isEmpty() || STATUS.any { line.startsWith(it) }) return@forEachLine
+                        note(line)
                         writer?.apply { write(line); newLine(); flush() }
                         synchronized(last) {
                             last.addLast(line)
@@ -231,6 +251,23 @@ class PlayerOutput(process: Process, log: File?) {
         }, "player-output").apply { isDaemon = true }.start()
     }
 
+    @Volatile private var hardwareDecoding = false
+    @Volatile private var soundSince = 0L
+    @Volatile private var picture = false
+
+    /** What mpv's lines say about its start: hardware decoding asked for, the sound and the picture ready. */
+    internal fun note(line: String) {
+        when {
+            line.startsWith("[vo/gpu] Loading hwdec driver") || line.startsWith("Using hardware decoding") -> hardwareDecoding = true
+            line.startsWith("AO:") -> if (soundSince == 0L) soundSince = System.nanoTime()
+            line.startsWith("VO:") -> picture = true
+        }
+    }
+
+    /** mpv tried hardware decoding and has had its sound ready for [nanos] without a first picture. */
+    fun stalledDecoding(nanos: Long, now: Long = System.nanoTime()): Boolean =
+        hardwareDecoding && !picture && soundSince != 0L && now - soundSince > nanos
+
     /** Its last lines, once it's done talking (or after a moment, if it isn't). */
     fun tail(lines: Int = 15): List<String> {
         finished.await(2, TimeUnit.SECONDS)
@@ -245,6 +282,13 @@ class PlayerOutput(process: Process, log: File?) {
 
 /** After this long without playing, a player is said to be still getting the video. */
 private const val STILL_STARTING_SECONDS = 25L
+
+/** After this long with its sound ready but no picture, mpv's hardware decoding is taken to be stuck. */
+private const val STALLED_DECODING_SECONDS = 12L
+
+/** Set once hardware decoding got stuck: mpv then decodes without it until Forage quits. */
+@Volatile
+private var softwareDecoding = false
 
 /** After this long without playing, mpv is taken to be stuck, and stopped. */
 private const val GIVE_UP_SECONDS = 90L
