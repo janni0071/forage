@@ -188,8 +188,9 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
             color = if (page.shownTitle != null) c.onSurface else c.onSurfaceVariant,
             modifier = Modifier.padding(top = 14.dp),
         )
+        // The length is on the thumbnail already; here, how many have watched it and when it came out.
         val facts = listOfNotNull(
-            formatDuration(page.shownDuration),
+            formatViews(metadata?.extra?.get("viewCount")),
             formatAge(page.shownUploadedAt),
             "Short".takeIf { metadata?.isShort == true },
         )

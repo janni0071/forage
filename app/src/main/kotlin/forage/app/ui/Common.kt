@@ -82,6 +82,19 @@ private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.sys
 fun formatDate(instant: Instant?): String? = instant?.let(DATE::format)
 
 /** "3 weeks ago", as video sites put it. Upload dates from list results are approximate anyway. */
+/** A view count as people read it: "842 views", "15K views", "1.2M views"; null when unknown. */
+fun formatViews(count: String?): String? {
+    val n = count?.filter { it.isDigit() }?.toLongOrNull() ?: return null
+    fun short(value: Double, unit: String) = (if (value < 10) "%.1f".format(java.util.Locale.ROOT, value).removeSuffix(".0") else "%.0f".format(java.util.Locale.ROOT, value)) + unit
+    val text = when {
+        n >= 1_000_000_000 -> short(n / 1e9, "B")
+        n >= 1_000_000 -> short(n / 1e6, "M")
+        n >= 1_000 -> short(n / 1e3, "K")
+        else -> n.toString()
+    }
+    return "$text ${if (n == 1L) "view" else "views"}"
+}
+
 /** The time of day of [instant], in the device's time zone and clock style, e.g. "20:14" or "8:14 PM". */
 fun timeOfDay(instant: Instant): String =
     java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
