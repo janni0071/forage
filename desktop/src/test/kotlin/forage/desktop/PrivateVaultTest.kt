@@ -150,10 +150,12 @@ class PrivateVaultTest {
         vault.welcomeTo(forage.app.WelcomeStep.VAULT_PLATFORMS)
         vault.back()
         assertEquals(forage.app.WelcomeStep.VAULT_LOOK, vault.welcome)
-        // Without YouTube: only the vault's platform, nothing to choose.
+        // Without YouTube: only the vault's platform, nothing to choose, and no Shorts to show.
         assertEquals(false, vault.vaultYouTube)
         assertEquals(listOf("pornhub"), vault.searchPlatforms.map { it.first })
+        assertEquals(false, vault.offersShorts)
         vault.changeVaultYouTube(true)
+        assertEquals(true, vault.offersShorts)
         // With it: the vault's platform still first, so it's what's searched until another is chosen.
         assertEquals(listOf("pornhub", "youtube"), vault.searchPlatforms.map { it.first })
         assertEquals(null, vault.searchPlatform)

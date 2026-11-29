@@ -38,6 +38,8 @@ class Sources(val members: List<ExtractorSource>) : ExtractorSource {
     override fun thumbnailUrl(id: PlatformId, large: Boolean, fresh: Boolean): String? =
         byPlatform[id.platform]?.thumbnailUrl(id, large, fresh)
 
+    override fun portraitThumbnailUrl(id: PlatformId): String? = byPlatform[id.platform]?.portraitThumbnailUrl(id)
+
     override fun thumbnailUrls(id: PlatformId, large: Boolean, fresh: Boolean): List<String> =
         byPlatform[id.platform]?.thumbnailUrls(id, large, fresh).orEmpty()
 

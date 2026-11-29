@@ -90,6 +90,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WatchLater
 import forage.app.LaterItem
 import forage.app.LibraryRow
+import forage.app.ListSort
 import forage.app.LibrarySource
 import forage.app.StateFilter
 import androidx.compose.foundation.layout.heightIn
@@ -117,19 +118,21 @@ fun LibraryScreen(model: AppModel, onImport: () -> Unit) {
 }
 
 /** One of the library's lists: likes, history, a playlist, what was turned down, or everything. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryList(model: AppModel) {
     val visible = model.visibleRows
     val compact = LocalCompact.current
-    // On a phone the header scrolls away with the videos, so the list gets the whole screen;
-    // in a window it stays put above the list.
+    // On a phone (and on a screen with little height, a phone held sideways) the header scrolls
+    // away with the videos, so the list gets the whole screen; in a window it stays put above the list.
+    val headerScrolls = compact || LocalShortScreen.current
     val header: @Composable () -> Unit = { LibraryHeader(model, visible.size) }
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
-        if (!compact) header()
+        if (!headerScrolls) header()
         Box(Modifier.weight(1f)) {
             if (visible.isEmpty()) {
                 Column {
-                    if (compact) header()
+                    if (headerScrolls) header()
                     Text(
                         emptyListText(model),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -147,13 +150,28 @@ private fun LibraryList(model: AppModel) {
                     contentPadding = PaddingValues(end = scrollbarGap(), bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (compact) item { header() }
-                    items(visible, key = { it.id.toString() }) { row ->
+                    if (headerScrolls) item { header() }
+                    val row: @Composable (LibraryRow, Boolean) -> Unit = { row, byDay ->
                         val item = LaterItem(
                             row.id, row.title, row.channelName, row.durationSeconds, null,
                             (if (history) row.lastSeen else row.decidedAt) ?: java.time.Instant.EPOCH,
                         )
-                        QueueRow(model, item, null, if (history) QueueActions.history(model, item, row.watchCount) else QueueActions.liked(model, item))
+                        QueueRow(model, item, null, if (history) QueueActions.history(model, item, row.watchCount, byDay) else QueueActions.liked(model, item))
+                    }
+                    if (history && (model.listSort == ListSort.RECENT || model.listSort == ListSort.OLDEST)) {
+                        // The history by day, under headings that stay in sight while their day scrolls by;
+                        // imports that carried no time come last.
+                        val zone = java.time.ZoneId.systemDefault()
+                        val today = java.time.LocalDate.now(zone)
+                        val days = visible.groupBy { r -> r.lastSeen?.takeIf { it.epochSecond > 0 }?.atZone(zone)?.toLocalDate() }
+                        val order = days.keys.filterNotNull().let { if (model.listSort == ListSort.RECENT) it.sortedDescending() else it.sorted() } +
+                            listOfNotNull(null.takeIf { days.containsKey(null) })
+                        for (day in order) {
+                            stickyHeader(key = "day:$day") { DayHeading(if (day == null) "Date unknown" else dayLabel(day, today)) }
+                            items(days.getValue(day), key = { it.id.toString() }) { r -> row(r, day != null) }
+                        }
+                    } else {
+                        items(visible, key = { it.id.toString() }) { r -> row(r, false) }
                     }
                 }
                 Scrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -168,7 +186,7 @@ private fun LibraryList(model: AppModel) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(end = scrollbarGap(), bottom = 96.dp),
                 ) {
-                    if (compact) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+                    if (headerScrolls) item(span = { GridItemSpan(maxLineSpan) }) { header() }
                     items(visible.size, key = { visible[it].id.toString() }) { i ->
                         LibraryCard(model, visible[i], anySelected = model.selection.isNotEmpty())
                     }
@@ -178,13 +196,24 @@ private fun LibraryList(model: AppModel) {
                 val listState = rememberLazyListState()
                 ScrollToTopOn("${model.listSort}/${model.stateFilter}/${model.query}", listState)
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = scrollbarGap()), contentPadding = PaddingValues(bottom = 96.dp)) {
-                    if (compact) item { header() }
+                    if (headerScrolls) item { header() }
                     items(visible, key = { it.id.toString() }) { row -> VideoRow(model, row) }
                 }
                 Scrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
             }
         }
     }
+}
+
+/** A day's heading in the history, on the screen's background so it reads over the rows scrolling under it. */
+@Composable
+private fun DayHeading(label: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 14.dp, bottom = 6.dp, start = 4.dp),
+    )
 }
 
 /** Liked and the history show big rows to play from; the other lists stay lists to select from. */

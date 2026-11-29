@@ -102,8 +102,15 @@ fun SearchScreen(model: AppModel) {
                 model.searchResults.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(model.searchProblem ?: "Nothing found", color = c.onSurfaceVariant, modifier = Modifier.padding(top = 24.dp))
                 }
-                else -> items(model.searchResults, key = { it.id.toString() }) { stub ->
-                    ResultCard(model, stub, liked = stub.id in model.searchLiked, saved = stub.id in saved)
+                else -> {
+                    // Shorts upright in a row of their own, ahead of the other results.
+                    val shorts = model.searchResults.filter { it.isShort }
+                    if (shorts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "shorts") {
+                        ShortsShelf(model, shorts.map { stub -> ShortItem(stub.id, stub.title, stub.channelName, stub.durationSeconds, { model.showVideo(stub) }) })
+                    }
+                    items(model.searchResults.filter { !it.isShort }, key = { it.id.toString() }) { stub ->
+                        ResultCard(model, stub, liked = stub.id in model.searchLiked, saved = stub.id in saved)
+                    }
                 }
             }
         }

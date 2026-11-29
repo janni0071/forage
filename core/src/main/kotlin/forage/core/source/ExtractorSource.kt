@@ -41,6 +41,9 @@ interface ExtractorSource {
      * Every preview image the platform offers for the video, best first: callers try the next
      * when one won't load. Most platforms have just the one from [thumbnailUrl].
      */
+    /** A Short's upright picture (9:16), where the platform has one; null otherwise. */
+    fun portraitThumbnailUrl(id: PlatformId): String? = null
+
     fun thumbnailUrls(id: PlatformId, large: Boolean = false, fresh: Boolean = false): List<String> =
         listOfNotNull(thumbnailUrl(id, large, fresh))
 

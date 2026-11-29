@@ -82,6 +82,26 @@ private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.sys
 fun formatDate(instant: Instant?): String? = instant?.let(DATE::format)
 
 /** "3 weeks ago", as video sites put it. Upload dates from list results are approximate anyway. */
+/** The time of day of [instant], in the device's time zone and clock style, e.g. "20:14" or "8:14 PM". */
+fun timeOfDay(instant: Instant): String =
+    java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+        .format(instant.atZone(java.time.ZoneId.systemDefault()))
+
+/**
+ * A heading for the day [date] is: "Today", "Yesterday", the weekday within the past week,
+ * else the date ("12 November", with the year when it's another one).
+ */
+fun dayLabel(date: java.time.LocalDate, today: java.time.LocalDate = java.time.LocalDate.now()): String {
+    val days = java.time.temporal.ChronoUnit.DAYS.between(date, today)
+    return when {
+        days == 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days in 2..6 -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+        date.year == today.year -> java.time.format.DateTimeFormatter.ofPattern("d MMMM").format(date)
+        else -> java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy").format(date)
+    }
+}
+
 fun formatAge(instant: Instant?, now: Instant = Instant.now()): String? {
     val days = instant?.let { java.time.Duration.between(it, now).toDays() } ?: return null
     fun ago(n: Long, unit: String) = "$n $unit${if (n == 1L) "" else "s"} ago"
@@ -247,7 +267,7 @@ fun BoxScope.ThumbnailImage(
 
 /** A thin bar along the bottom of a thumbnail: how much of the video was watched. */
 @Composable
-private fun BoxScope.ResumeBar(fraction: Float) {
+internal fun BoxScope.ResumeBar(fraction: Float) {
     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.35f))) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceAtLeast(0.02f)).background(Accent.pastelPink))
     }

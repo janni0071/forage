@@ -147,7 +147,7 @@ enum class LaterSort(val label: String, val shortLabel: String) {
     RECENT("Recently saved", "Recent"), OLDEST("Oldest first", "Oldest"), SHORTEST("Shortest first", "Shortest"),
 }
 
-data class PickView(val pick: StoredPick, val feedback: Set<Feedback>)
+data class PickView(val pick: StoredPick, val feedback: Set<Feedback>, val isShort: Boolean = false)
 
 /**
  * A video on its own page. What the screen it was opened from knew about it shows at once; the
@@ -2042,6 +2042,12 @@ class AppModel(
     /** The private vault's own site, where this version of Forage has one (Full); what's offered for it still needs the vault. */
     val vaultSite: VaultSite? get() = Edition.vaultSite
 
+    /** Whether Shorts can turn up here: YouTube is among the platforms searched (the vault without it has none). */
+    val offersShorts: Boolean get() = searchPlatforms.any { it.first == Platforms.YOUTUBE }
+
+    /** A Short's upright picture, where its platform has one. */
+    fun portraitThumbnailUrl(id: PlatformId): String? = source.portraitThumbnailUrl(id)
+
     /** The vault's own platform (the sensitive one), by name, for what's said about it. */
     val vaultPlatformName: String get() = allSearchPlatforms.firstOrNull { it.first != Platforms.YOUTUBE }?.second ?: "the site"
 
@@ -2470,7 +2476,7 @@ class AppModel(
 
     /** Where to start [id]: a little before where it was left off, to pick up the thread; null for the start. */
     private fun resumeFrom(id: PlatformId): Long? =
-        positions[id]?.let { (it.seconds - RESUME_REWIND_SECONDS).coerceAtLeast(0) }?.takeIf { it > 0 }
+        positions[id]?.takeIf { !it.finished }?.let { (it.seconds - RESUME_REWIND_SECONDS).coerceAtLeast(0) }?.takeIf { it > 0 }
 
     /** Whether Play carries on where [id] was left off: Forage's own player does, and so do players that report back. */
     fun resumes(id: PlatformId): Boolean =
@@ -2482,19 +2488,21 @@ class AppModel(
 
     /**
      * The player says how far into [id] it is. Kept from ten seconds in (unless the history is
-     * paused); near the end, it's forgotten instead, as played to the end. A position for a
-     * video of another length (an ad before it, in an embedded player) isn't the video's.
+     * paused); near the end, it's kept as watched to the end (a full bar on the thumbnail, Play from
+     * the start), as YouTube shows it. Watching it again from the start shows the new position once
+     * past ten seconds. A position for a video of another length (an ad before it, in an embedded
+     * player) isn't the video's.
      */
     fun notePosition(id: PlatformId, seconds: Long, duration: Long) {
         if (!recordHistory || duration <= 0 || seconds < 0) return
         val known = videoStack.lastOrNull { it.id == id }?.shownDuration
         if (known != null && known > 0 && kotlin.math.abs(known - duration) > maxOf(15, known / 20)) return
-        val finished = seconds >= duration - END_SECONDS || seconds >= duration * 0.95
         when {
-            finished -> {
-                if (id !in positions) return
-                positions = positions - id
-                launchQuiet { library.clearPlaybackPosition(id) }
+            PlaybackPosition.nearEnd(seconds, duration) -> {
+                val position = PlaybackPosition.finished(duration)
+                if (positions[id] == position) return
+                positions = positions + (id to position)
+                launchQuiet { library.savePlaybackPosition(id, position) }
             }
             seconds >= MIN_POSITION_SECONDS -> {
                 val position = PlaybackPosition(seconds, duration)
@@ -2739,7 +2747,7 @@ class AppModel(
                 if (states[p.video] == VideoState.LIKED) add(Feedback.LIKE)
                 if (states[p.video] == VideoState.NOT_INTERESTED) add(Feedback.NOT_INTERESTED)
                 if (p.video in saved) add(Feedback.SAVED)
-            })
+            }, isShort = cache.video(p.video)?.metadata?.isShort ?: library.video(p.video)?.isShort ?: false)
         }
     }
 
@@ -2917,9 +2925,6 @@ class AppModel(
 
         /** Positions closer than this to the start aren't kept: that's barely started. */
         const val MIN_POSITION_SECONDS = 10L
-
-        /** Closer than this to the end counts as played to the end (the credits, an end screen). */
-        const val END_SECONDS = 20L
 
         /** Picking up a little before where it was left off. */
         const val RESUME_REWIND_SECONDS = 3L

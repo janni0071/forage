@@ -88,9 +88,11 @@ import forage.app.Screen
 @Composable
 fun LaterScreen(model: AppModel) {
     val queue = model.sortedLater
+    val scrolls = headerScrolls()
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
         val total = queue.mapNotNull { it.durationSeconds }.sum()
         val unknown = queue.count { it.durationSeconds == null }
+        val head: @Composable () -> Unit = { Column {
         BackLink("Library", model::back)
         ScreenHeader(
             "Watch later",
@@ -110,6 +112,9 @@ fun LaterScreen(model: AppModel) {
             }
         }
         MissingDetails(model, queue)
+        } }
+        // Where there's little room (a phone, or one held sideways), it scrolls away with the queue.
+        if (!scrolls || queue.isEmpty()) head()
         if (queue.isEmpty()) {
             EmptyQueue(model)
             return
@@ -120,6 +125,7 @@ fun LaterScreen(model: AppModel) {
             // Room for the scrollbar in a window; a phone has none.
             val end = if (LocalCompact.current) 0.dp else 16.dp
             LazyColumn(state = listState, contentPadding = PaddingValues(end = end, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (scrolls) item { head() }
                 itemsIndexed(queue, key = { _, it -> it.id.toString() }) { index, item ->
                     if (index == 0) UpNext(model, item, QueueActions.later(model, item)) else QueueRow(model, item, index + 1, QueueActions.later(model, item))
                 }
@@ -138,8 +144,11 @@ fun PlaylistScreen(model: AppModel) {
     val name = model.openPlaylistName ?: return
     val items = model.sortedPlaylist
     val reordering = model.reorderingPlaylist
+    // Reordering keeps the header (and its Done) in sight.
+    val scrolls = headerScrolls() && !reordering
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
         val total = items.mapNotNull { it.durationSeconds }.sum()
+        val head: @Composable () -> Unit = { Column {
         BackLink("Playlists", model::back)
         ScreenHeader(
             name,
@@ -176,6 +185,8 @@ fun PlaylistScreen(model: AppModel) {
             }
         }
         if (!reordering) MissingDetails(model, items)
+        } }
+        if (!scrolls || items.isEmpty()) head()
         if (items.isEmpty()) {
             Text(
                 "Add videos with the Playlist button on their page, or from your likes and history.",
@@ -191,6 +202,7 @@ fun PlaylistScreen(model: AppModel) {
                 val listState = rememberLazyListState()
                 ScrollToTopOn(model.playlistSort, listState)
                 LazyColumn(state = listState, contentPadding = PaddingValues(end = scrollbarGap(), bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (scrolls) item { head() }
                     itemsIndexed(items, key = { _, it -> it.id.toString() }) { index, item ->
                         val actions = QueueActions.playlist(model, item)
                         if (index == 0) UpNext(model, item, actions) else QueueRow(model, item, index + 1, actions)
@@ -437,6 +449,8 @@ internal class QueueActions(
     val removeIcon: ImageVector = Icons.Outlined.Close,
     /** Shows the last button filled, for one that's on (saved, say). */
     val removeActive: Boolean = false,
+    /** How the time it was saved or watched is said: "1 week ago", or (under a day's heading) "at 20:14". */
+    val whenLabel: (java.time.Instant) -> String? = { formatAge(it) },
 ) {
     companion object {
         fun later(model: AppModel, item: LaterItem) =
@@ -455,11 +469,13 @@ internal class QueueActions(
             removeIcon = Icons.Outlined.WatchLater, removeActive = saved,
         )
 
-        fun history(model: AppModel, item: LaterItem, watchCount: Int) = QueueActions(
+        /** [byDay]: under a heading for the day, so the row says the time of day instead of how long ago. */
+        fun history(model: AppModel, item: LaterItem, watchCount: Int, byDay: Boolean = false) = QueueActions(
             null, { model.openAddToPlaylist(listOf(item.id)) }, { model.forget(listOf(item.id)) }, "Remove from history",
             // "watched 4×, last 6 days ago" for a rewatched video.
             if (watchCount > 1) "watched $watchCount×, last" else "watched",
             note = "watched $watchCount×".takeIf { watchCount > 1 && item.savedAt == java.time.Instant.EPOCH },
+            whenLabel = if (byDay) { t -> "at " + timeOfDay(t) } else { t -> formatAge(t) },
         )
     }
 }
@@ -639,7 +655,7 @@ private fun details(item: LaterItem, actions: QueueActions? = null): String = li
     formatAge(item.uploadedAt),
     actions?.note,
     // Imports don't always say when a video was added.
-    item.savedAt.takeIf { it != java.time.Instant.EPOCH }?.let { "${actions?.verb ?: "saved"} ${formatAge(it)}" },
+    item.savedAt.takeIf { it != java.time.Instant.EPOCH }?.let { t -> "${actions?.verb ?: "saved"} ${(actions?.whenLabel ?: { formatAge(it) })(t)}" },
 ).joinToString("  ·  ")
 
 /** Fetches titles and lengths for imported videos that have none yet, a batch at a time. */

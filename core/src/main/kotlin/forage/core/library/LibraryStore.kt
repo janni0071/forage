@@ -87,12 +87,12 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
                 queries.insertSubscription(s.channel.toString(), now)
                 queries.updateSubscription(s.name, s.channel.toString())
             }
-            // Where you left off, kept as Forage's own player keeps it: from 10 seconds in, and not
-            // once it's (nearly) played to the end. A position needs the video's length.
+            // Where you left off, kept as Forage's own player keeps it: from 10 seconds in, and as
+            // watched to the end once it's (nearly) played through. A position needs the video's length.
             for ((id, seconds) in data.positions) {
-                val duration = video(id)?.durationSeconds ?: continue
-                if (seconds < 10 || seconds >= duration - 20 || seconds >= duration * 0.95) continue
-                savePlaybackPosition(id, PlaybackPosition(seconds, duration))
+                val duration = video(id)?.durationSeconds?.takeIf { it > 0 } ?: continue
+                if (seconds < 10) continue
+                savePlaybackPosition(id, if (PlaybackPosition.nearEnd(seconds, duration)) PlaybackPosition.finished(duration) else PlaybackPosition(seconds, duration))
                 positions++
             }
         }
@@ -377,4 +377,15 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
 /** How far into a video it was left off: [seconds] in, out of [duration]. */
 data class PlaybackPosition(val seconds: Long, val duration: Long) {
     val fraction: Float get() = if (duration <= 0) 0f else (seconds.toFloat() / duration).coerceIn(0f, 1f)
+
+    /** Watched to the end: kept so its thumbnail shows it was watched, but Play starts from the beginning. */
+    val finished: Boolean get() = duration > 0 && seconds >= duration
+
+    companion object {
+        /** What's kept for a video watched to the end (or nearly: within 20 seconds, or past 95 %). */
+        fun finished(duration: Long) = PlaybackPosition(duration, duration)
+
+        /** Whether [seconds] into a video [duration] long counts as watched to the end. */
+        fun nearEnd(seconds: Long, duration: Long) = seconds >= duration - 20 || seconds >= duration * 0.95
+    }
 }

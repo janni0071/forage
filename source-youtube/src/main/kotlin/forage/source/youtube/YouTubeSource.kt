@@ -200,6 +200,10 @@ class YouTubeSource : ExtractorSource {
         return doc.wholeText().trim()
     }
 
+    /** Shorts have an upright picture (1080×1920) next to the usual wide ones. */
+    override fun portraitThumbnailUrl(id: PlatformId): String? =
+        if (id.platform != platform) null else "https://i.ytimg.com/vi/${id.id}/oar2.jpg"
+
     /** Every YouTube video has the 320×180 image; most also have a 1280×720 one. No metadata fetch needed. */
     override fun thumbnailUrl(id: PlatformId, large: Boolean, fresh: Boolean): String? =
         if (id.platform != platform) null

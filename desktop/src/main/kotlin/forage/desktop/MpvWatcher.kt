@@ -85,7 +85,7 @@ class MpvWatcher(
                     "pause" -> if (data?.booleanOrNull == true) report()
                 }
             }
-            // Played to the end: nothing to carry on from.
+            // Played to the end: kept as watched (a full bar), Play then starts from the beginning.
             "end-file" -> if (message.string("reason") == "eof") {
                 duration?.let { watching.position(it.toLong(), it.toLong()) }
                 ended = true

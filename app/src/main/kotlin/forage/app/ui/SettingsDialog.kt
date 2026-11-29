@@ -122,7 +122,8 @@ fun SettingsDialog(model: AppModel) {
                 modifier = Modifier.padding(24.dp).widthIn(max = 920.dp).fillMaxWidth().fillMaxHeight(0.88f).heightIn(max = 700.dp),
             ) {
                 Row(Modifier.fillMaxHeight()) {
-                    Column(Modifier.width(280.dp).fillMaxHeight().background(c.surfaceContainer).padding(vertical = 24.dp, horizontal = 14.dp)) {
+                    // Scrolls where the window has little height (a phone held sideways), so every part stays within reach.
+                    Column(Modifier.width(280.dp).fillMaxHeight().background(c.surfaceContainer).verticalScroll(rememberScrollState()).padding(vertical = 24.dp, horizontal = 14.dp)) {
                         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 18.dp))
                         for (p in pages) PageTab(model, p, selected = p == page) { model.settingsPage = p }
                     }

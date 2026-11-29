@@ -11,6 +11,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,6 +103,16 @@ class WindowChrome(
 /** True when the window is phone-narrow: no sidebar, bottom navigation, tighter margins. */
 val LocalCompact = staticCompositionLocalOf { false }
 
+/**
+ * True when the window has little height (a phone held sideways): headers scroll away with the
+ * content instead of staying put, so the list isn't squeezed into a strip.
+ */
+val LocalShortScreen = staticCompositionLocalOf { false }
+
+/** Whether a screen's header scrolls away with its list (a phone, or a screen with little height) rather than staying put. */
+@Composable
+fun headerScrolls(): Boolean = LocalCompact.current || LocalShortScreen.current
+
 /** The outer margins of a screen: generous in a window, tight on a phone. */
 @Composable
 fun screenPadding(): PaddingValues =
@@ -115,7 +126,7 @@ fun scrollbarGap(): Dp = if (LocalCompact.current) 0.dp else 16.dp
 fun App(model: AppModel, onImport: () -> Unit, chrome: WindowChrome? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 640.dp
-        CompositionLocalProvider(LocalCompact provides compact) {
+        CompositionLocalProvider(LocalCompact provides compact, LocalShortScreen provides (maxHeight < 560.dp)) {
             val welcome = model.welcome
             if (model.playerFullscreen) FullscreenPlayer(model)
             else if (welcome != null) WelcomeScreen(model, welcome, onImport, chrome)
@@ -333,12 +344,17 @@ private fun WideApp(model: AppModel, onImport: () -> Unit, chrome: WindowChrome?
 @Composable
 private fun Sidebar(model: AppModel, onImport: () -> Unit, chrome: WindowChrome?) {
     val c = MaterialTheme.colorScheme
+    // With little height (a phone held sideways), everything in it can't fit: it scrolls, so
+    // Settings and the profile at the bottom stay within reach.
+    val short = LocalShortScreen.current
     Column(
-        Modifier.width(236.dp).fillMaxHeight().background(c.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 22.dp),
+        Modifier.width(236.dp).fillMaxHeight().background(c.surfaceContainerLow)
+            .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = 14.dp, vertical = if (short) 12.dp else 22.dp),
     ) {
         // Without the system title bar, the logo is somewhere to move the window by too.
         val move = chrome?.dragArea ?: Modifier
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, bottom = 30.dp).then(move)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, bottom = if (short) 14.dp else 30.dp).then(move)) {
             Box(
                 Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(Accent.pastelPink, Accent.lavender))),
                 contentAlignment = Alignment.Center,
@@ -367,7 +383,7 @@ private fun Sidebar(model: AppModel, onImport: () -> Unit, chrome: WindowChrome?
         }
         NavItem(Icons.Outlined.VideoLibrary, "Library", model.screen == Screen.LIBRARY) { model.go(Screen.LIBRARY) }
 
-        Spacer(Modifier.weight(1f))
+        if (short) Spacer(Modifier.height(16.dp)) else Spacer(Modifier.weight(1f))
         if (model.isPrivate) {
             NavItem(Icons.Outlined.Lock, "Lock private vault", selected = false) { model.onLock?.invoke() }
         } else {

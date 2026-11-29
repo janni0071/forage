@@ -880,10 +880,19 @@ class DesktopModelTest {
             m.stopPlaying()
             m.playPage()
             assertEquals(117L, m.videoPage!!.playFrom)
-            // Near the end it's played: nothing to carry on from.
+            // Near the end it's watched: kept as a full bar, and Play starts from the beginning.
             m.notePosition(id("a"), 590, 600)
-            assertNull(m.positions[id("a")])
-            assertEquals(emptyMap(), m.library.playbackPositions())
+            assertEquals(forage.core.library.PlaybackPosition(600, 600), m.positions[id("a")])
+            assertEquals(true, m.positions[id("a")]?.finished)
+            assertEquals(forage.core.library.PlaybackPosition(600, 600), m.library.playbackPositions()[id("a")])
+            m.stopPlaying()
+            m.playPage()
+            assertNull(m.videoPage!!.playFrom)
+            // Watched again: the bar shows the new place once past the first seconds.
+            m.notePosition(id("a"), 5, 600)
+            assertEquals(true, m.positions[id("a")]?.finished)
+            m.notePosition(id("a"), 60, 600)
+            assertEquals(forage.core.library.PlaybackPosition(60, 600), m.positions[id("a")])
             // Clearing the history forgets where videos were left off, too.
             m.notePosition(id("a"), 200, 600)
             m.clearHistory()

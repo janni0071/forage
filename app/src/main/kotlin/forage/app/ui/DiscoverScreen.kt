@@ -74,6 +74,7 @@ import forage.app.PickView
 @Composable
 fun DiscoverScreen(model: AppModel) {
     val compact = LocalCompact.current
+    val scrolls = headerScrolls()
     val header: @Composable () -> Unit = {
         Column {
             Header(model)
@@ -84,7 +85,7 @@ fun DiscoverScreen(model: AppModel) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(screenPadding())) {
             // On a phone the header scrolls away with the cards; in a window it stays above them.
-            if (!compact || model.picks.isEmpty()) header()
+            if (!scrolls || model.picks.isEmpty()) header()
             if (model.picks.isEmpty()) {
                 Text(
                     "No recommendations yet. Press \"Find recommendations\": they come from your history, the channels you " +
@@ -103,8 +104,22 @@ fun DiscoverScreen(model: AppModel) {
                         verticalArrangement = Arrangement.spacedBy(28.dp),
                         contentPadding = PaddingValues(end = scrollbarGap(), top = 8.dp, bottom = 96.dp),
                     ) {
-                        if (compact) item(span = { GridItemSpan(maxLineSpan) }) { header() }
-                        items(model.picks, key = { it.pick.position }) { PickCard(model, it) }
+                        if (scrolls) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+                        // Shorts upright in a row of their own, after the first few videos.
+                        val shorts = if (model.offersShorts) model.picks.filter { it.isShort } else emptyList()
+                        val wide = model.picks - shorts.toSet()
+                        items(wide.take(SHORTS_AFTER), key = { it.pick.position }) { PickCard(model, it) }
+                        if (shorts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "shorts") {
+                            ShortsShelf(model, shorts.map { view ->
+                                ShortItem(view.pick.video, view.pick.title, view.pick.channelName, view.pick.durationSeconds, { model.showPick(view.pick) }) {
+                                    Action(Icons.Outlined.ThumbUp, null, Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
+                                    Action(Icons.Outlined.Block, null, Feedback.NOT_INTERESTED in view.feedback) { model.feedback(view, Feedback.NOT_INTERESTED) }
+                                    val saved = Feedback.SAVED in view.feedback
+                                    Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
+                                }
+                            })
+                        }
+                        items(wide.drop(SHORTS_AFTER), key = { it.pick.position }) { PickCard(model, it) }
                     }
                     Scrollbar(gridState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                 }
@@ -136,7 +151,8 @@ private fun Header(model: AppModel) {
         else "${model.picks.size} picks in the last batch",
     ) {
         ToggleChip(if (model.isPrivate) "Search online" else "Search YouTube", search) { search = it; model.settings.searchYouTube = it }
-        ToggleChip("Shorts", shorts) { shorts = it; model.settings.showShorts = it }
+        // Only where Shorts can turn up: the vault without YouTube has none.
+        if (model.offersShorts) ToggleChip("Shorts", shorts) { shorts = it; model.settings.showShorts = it }
         // In the vault with YouTube too: which platform's videos to suggest.
         if (model.isPrivate && model.searchPlatforms.size > 1) {
             Spacer(Modifier.width(6.dp))
@@ -332,7 +348,7 @@ private fun shortReason(reason: String): String {
 }
 
 @Composable
-private fun Badge(
+internal fun Badge(
     text: String,
     modifier: Modifier = Modifier,
     background: Color = Color.Black.copy(alpha = 0.75f),
@@ -377,3 +393,6 @@ private fun Hint(text: String) = Surface(
 ) {
     Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
 }
+
+/** How many ordinary picks come before the row of Shorts. */
+private const val SHORTS_AFTER = 6

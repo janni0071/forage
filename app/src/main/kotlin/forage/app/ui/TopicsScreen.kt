@@ -62,14 +62,18 @@ import forage.app.AppModel
 
 @Composable
 fun TopicsScreen(model: AppModel) {
+    val scrolls = headerScrolls()
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
-        BackLink("Library", model::back)
-        ScreenHeader("Your taste", "What your likes are about. Pin a topic to get picks from it in every batch; mute one to get none.") {
-            AccentButton(
-                if (model.topics.isEmpty()) "Show topics" else if (model.topicsCurrent) "Refresh" else "Refresh (likes changed)",
-                Icons.Outlined.Refresh, enabled = model.job == null, onClick = model::loadTopics,
-            )
-        }
+        val head: @Composable () -> Unit = { Column {
+            BackLink("Library", model::back)
+            ScreenHeader("Your taste", "What your likes are about. Pin a topic to get picks from it in every batch; mute one to get none.") {
+                AccentButton(
+                    if (model.topics.isEmpty()) "Show topics" else if (model.topicsCurrent) "Refresh" else "Refresh (likes changed)",
+                    Icons.Outlined.Refresh, enabled = model.job == null, onClick = model::loadTopics,
+                )
+            }
+        } }
+        if (!scrolls || model.topics.isEmpty()) head()
         if (model.topics.isEmpty()) {
             Text(
                 "Press \"Show topics\" to group your likes. This also happens with every Discover batch.",
@@ -81,6 +85,7 @@ fun TopicsScreen(model: AppModel) {
         Box(Modifier.weight(1f)) {
             val listState = rememberLazyListState()
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 14.dp, bottom = 96.dp)) {
+                if (scrolls) item { head() }
                 items(model.topics, key = { it.index }) { TopicCard(model, it) }
             }
             Scrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
