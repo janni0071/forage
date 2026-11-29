@@ -2503,11 +2503,19 @@ class AppModel(
     fun open(id: PlatformId) {
         if (player == Player.IN_APP && Player.IN_APP in platform.players) return playHere(id)
         // A player that reports back (mpv) starts where the video was left off and says how far it got.
+        val starting = "Opening in ${player.label}… getting the video can take a few seconds"
         val watching = if (platform.reportsBack(player, id)) {
             Watching(
                 startAt = resumeFrom(id),
                 position = { seconds, duration -> scope.launch { notePosition(id, seconds, duration) } },
                 closed = { scope.launch { playerClosed(id) } },
+                started = { scope.launch { if (message == starting) message = null } },
+                stillStarting = {
+                    scope.launch {
+                        message = "${player.label} is still getting the video. If no window appears, it will say why here" +
+                            (storage.playerLog?.let { "; everything it says is in ${it.path}" } ?: "")
+                    }
+                },
             )
         } else null
         try {
@@ -2517,6 +2525,8 @@ class AppModel(
             return
         }
         notePlayed(id)
+        // Until the player's window is up (yt-dlp first fetches the video), say it's on its way.
+        if (watching != null) message = starting
         playerOpenWith = id.takeIf { watching != null }
         if (recordHistory) launchQuiet {
             library.recordWatch(id)

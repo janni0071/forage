@@ -126,6 +126,10 @@ class Watching(
     val startAt: Long?,
     val position: (seconds: Long, duration: Long) -> Unit,
     val closed: () -> Unit,
+    /** The player has begun playing (its first report of where it is). */
+    val started: () -> Unit = {},
+    /** The player is still getting the video after a while (its window not up yet). */
+    val stillStarting: () -> Unit = {},
 )
 
 /** A file the user picked: its name and size, and how to read it (a phone's picker gives streams, not paths). */

@@ -61,19 +61,47 @@ object DesktopPlatform : Platform {
         // The private vault has no log (nothing about its videos on disk): what the player says is
         // then kept in memory only, for as long as it's needed to say why it failed.
         val output = PlayerOutput(process, log)
-        if (socket != null && watching != null) MpvWatcher(socket, watching, alive = process::isAlive).start()
+        val failed = { code: Int ->
+            val lines = output.tail()
+            val tail = lines.joinToString("\n")
+            report(
+                "${player.label} couldn't play the video (it quit with code $code)." +
+                    (explainPlayerFailure(lines)?.let { "\n\n$it" } ?: "") +
+                    (if (tail.isNotEmpty()) "\n\nWhat it said last:\n$tail" else "") +
+                    (log?.let { "\n\nEverything it said is in ${it.path}" } ?: ""),
+            )
+        }
+        if (socket != null && watching != null) {
+            // mpv says when it starts playing; until then, a quit with an error is reported however
+            // long it took (yt-dlp can take a while to fetch the video before failing), and a start
+            // that drags on is said to be still on its way.
+            val started = java.util.concurrent.atomic.AtomicBoolean(false)
+            val reporting = forage.app.Watching(
+                watching.startAt,
+                { seconds, duration ->
+                    if (started.compareAndSet(false, true)) watching.started()
+                    watching.position(seconds, duration)
+                },
+                watching.closed,
+            )
+            MpvWatcher(socket, reporting, alive = process::isAlive).start()
+            Thread {
+                val since = System.nanoTime()
+                var told = false
+                while (process.isAlive && !started.get()) {
+                    if (!told && System.nanoTime() - since > TimeUnit.SECONDS.toNanos(STILL_STARTING_SECONDS)) {
+                        told = true
+                        watching.stillStarting()
+                    }
+                    Thread.sleep(200)
+                }
+                if (!started.get() && !process.isAlive && process.exitValue() != 0) failed(process.exitValue())
+            }.apply { isDaemon = true }.start()
+            return
+        }
         // A player that can't play the link usually quits within seconds; say why instead of doing nothing.
         Thread {
-            if (process.waitFor(15, TimeUnit.SECONDS) && process.exitValue() != 0) {
-                val lines = output.tail()
-                val tail = lines.joinToString("\n")
-                report(
-                    "${player.label} couldn't play the video (it quit with code ${process.exitValue()})." +
-                        (explainPlayerFailure(lines)?.let { "\n\n$it" } ?: "") +
-                        (if (tail.isNotEmpty()) "\n\nWhat it said last:\n$tail" else "") +
-                        (log?.let { "\n\nEverything it said is in ${it.path}" } ?: ""),
-                )
-            }
+            if (process.waitFor(15, TimeUnit.SECONDS) && process.exitValue() != 0) failed(process.exitValue())
         }.apply { isDaemon = true }.start()
     }
 
@@ -189,6 +217,9 @@ class PlayerOutput(process: Process, log: File?) {
         const val KEPT = 60
     }
 }
+
+/** After this long without playing, a player is said to be still getting the video. */
+private const val STILL_STARTING_SECONDS = 25L
 
 /** What a player's last lines mean, where it's a known case worth explaining (the vault's site's cases); null otherwise. */
 internal fun explainPlayerFailure(lines: List<String>): String? = forage.app.Edition.vaultSite?.explainPlayerFailure(lines)
