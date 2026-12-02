@@ -302,7 +302,10 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
                 )
                 queries.updateSubscriptionVideo(v.title, v.channelName, v.durationSeconds, v.uploadedAt?.epochSecond, channel.toString(), v.id.toString())
             }
-            queries.pruneSubscriptionVideos(channel.toString(), keep.toLong())
+            // Undated Shorts from before their dates were known counted as uploaded when found.
+            queries.deleteUndatedShorts(channel.toString())
+            // What the channel lists now stays, however many: dropped and found again, it would count as new.
+            queries.pruneSubscriptionVideos(channel.toString(), feed.videos.map { it.id.toString() }, keep.toLong())
             queries.markSubscriptionChecked(now, feed.name, feed.avatarUrl, channel.toString())
         }
     }

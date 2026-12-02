@@ -304,10 +304,15 @@ WHERE channel_id = :channel_id AND video_id = :video_id;
 
 -- Keeps each channel's newest uploads only.
 pruneSubscriptionVideos:
-DELETE FROM subscription_video WHERE channel_id = :channel_id AND video_id NOT IN (
+DELETE FROM subscription_video WHERE channel_id = :channel_id AND video_id NOT IN :current AND video_id NOT IN (
     SELECT video_id FROM subscription_video WHERE channel_id = :channel_id
     ORDER BY coalesce(uploaded_at, found_at) DESC LIMIT :keep
 );
+
+-- Shorts stored without a date (before their dates were looked up).
+deleteUndatedShorts:
+DELETE FROM subscription_video WHERE channel_id = ? AND uploaded_at IS NULL
+    AND video_id IN (SELECT video_id FROM short_check WHERE is_short = 1);
 
 markSubscriptionChecked:
 UPDATE subscription SET
@@ -352,7 +357,9 @@ UPDATE subscription SET seen_at = ? WHERE checked_at IS NOT NULL;
 -- platform's upload dates can be rough ("2 days ago"), the time Forage found a video isn't.
 selectUploads:
 SELECT v.*, s.name AS followed_name,
-    (s.seen_at IS NOT NULL AND v.found_at > s.seen_at) AS is_new
+    -- New: found since last looked at, and not uploaded well before that (an old video showing up
+    -- late isn't news). Two days' slack, as the channel's dates are rough ("3 days ago").
+    (s.seen_at IS NOT NULL AND v.found_at > s.seen_at AND (v.uploaded_at IS NULL OR v.uploaded_at > s.seen_at - 172800)) AS is_new
 FROM subscription_video v JOIN subscription s ON s.channel_id = v.channel_id
 ORDER BY coalesce(v.uploaded_at, v.found_at) DESC, v.found_at DESC
 LIMIT ?;

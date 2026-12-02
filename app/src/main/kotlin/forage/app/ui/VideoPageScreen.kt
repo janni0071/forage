@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -201,7 +202,27 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
         ChannelRow(model, page)
 
         // Play first: it's the way out to the player.
-        val play: @Composable () -> Unit = {
+        // A video that can't be watched says why on Play itself ("Members only"), greyed and
+        // still, with a line under the buttons; not as an error.
+        val cannot = if (page.gone) forage.app.unavailable(page.problem) else null
+        val play: @Composable () -> Unit = if (cannot != null) {
+            {
+                Row(
+                    Modifier
+                        .then(if (compact) Modifier.fillMaxWidth() else Modifier.width(220.dp))
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surfaceContainerHighest),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Lock, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(cannot.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant)
+                }
+            }
+        } else {
+            {
             Row(
                 Modifier
                     .then(if (compact) Modifier.fillMaxWidth() else Modifier.width(220.dp))
@@ -224,6 +245,7 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
                     else -> "Play"
                 }
                 Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Accent.onAccent)
+            }
             }
         }
         val liked = page.state == VideoState.LIKED
@@ -272,10 +294,12 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
                 Spacer(Modifier.width(12.dp))
                 Text("Loading the description and related videos", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
-            page.gone -> Text(
-                "This video is no longer available: ${page.problem}",
-                style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.padding(top = 24.dp),
-            )
+            cannot != null -> Column(Modifier.padding(top = 16.dp)) {
+                Text(cannot.explanation, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                if (cannot.elsewhere) {
+                    TextButton(onClick = model::playElsewhere, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Open it on YouTube") }
+                }
+            }
             page.problem != null && page.details == null -> Column(Modifier.padding(top = 24.dp)) {
                 Text("Couldn't load the details: ${page.problem}", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 OutlinedButton(onClick = model::retryVideo, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
@@ -307,7 +331,7 @@ private fun BigVideoThumbnail(model: AppModel, page: VideoPage) {
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .hoverable(hover)
             .pointerHoverIcon(PointerIcon.Hand)
-            .tapOrHold(model.platform.isMobile, model::playPage) { holding = it },
+            .tapOrHold(model.platform.isMobile, { if (!page.gone) model.playPage() }) { holding = it },
     ) {
         if (model.showThumbnails) ThumbnailImage(model, page.id, large = true, zoom = zoom, preview = hovered || holding)
         if (!holding) {
@@ -315,7 +339,8 @@ private fun BigVideoThumbnail(model: AppModel, page: VideoPage) {
                 Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (hovered) 0.7f else 0.45f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(38.dp))
+                if (page.gone) Icon(Icons.Outlined.Lock, contentDescription = "Can't be played", tint = Color.White, modifier = Modifier.size(30.dp))
+                else Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(38.dp))
             }
         }
         formatDuration(page.shownDuration)?.let {

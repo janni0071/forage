@@ -773,7 +773,10 @@ class AppModel(
                             val feed = source.channelFeed(channel.channel, channel.name)
                             // With Shorts shown, the channel's Shorts tab too (its videos tab leaves them out).
                             val shorts = if (settings.showShorts) {
-                                runCatching { source.channelShorts(channel.channel, channel.name) }.getOrDefault(emptyList()).take(SHORTS_PER_CHANNEL)
+                                // Only dated ones: without a date, one would count as uploaded when found
+                                // (the tab gives none, and those its RSS feed doesn't date are older).
+                                runCatching { source.channelShorts(channel.channel, channel.name) }.getOrDefault(emptyList())
+                                    .filter { it.uploadedAt != null }.take(SHORTS_PER_CHANNEL)
                             } else emptyList()
                             shorts.forEach { library.noteShort(it.id, true) }
                             if (shorts.isNotEmpty()) shortIds = shortIds + shorts.map { it.id }

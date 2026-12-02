@@ -180,4 +180,42 @@ class SubscriptionFeedTest {
         store.unfollow(id("UCwren"))
         assertEquals(emptyList(), store.uploads())
     }
+
+    @Test
+    fun `an old video showing up again isn't new, and what the channel lists isn't dropped`() {
+        store.follow(id("UCwren"), "Workshop Wren")
+        val listed = (1..5).map { video("v$it", it * 10L) }
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listed))
+        // Two Shorts that crowd the oldest out of a keep of 5, yet those are still listed: they stay.
+        store.noteShort(id("s1"), true)
+        val shorts = listOf(video("s1", 2), video("s2", 4))
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listed + shorts), keep = 5)
+        assertEquals(7, store.uploads().size)
+
+        // Dropped long ago (say, by an older Forage) and found again: listed, but not new.
+        now = now.plusSeconds(3_600)
+        store.markUploadsSeen()
+        now = now.plusSeconds(3_600)
+        store.unfollow(id("UCwren"))
+        store.follow(id("UCwren"), "Workshop Wren")
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listed.take(2)))
+        store.markUploadsSeen()
+        now = now.plusSeconds(3_600)
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("fresh", 0)) + listed))
+        val byId = store.uploads().associate { it.video.id.id to it.isNew }
+        assertEquals(true, byId["fresh"])
+        assertEquals(false, byId["v5"])
+    }
+
+    @Test
+    fun `undated Shorts stored before their dates were known are cleared`() {
+        store.follow(id("UCwren"), "Workshop Wren")
+        store.noteShort(id("old"), true)
+        val undated = forage.core.source.VideoStub(id("old"), "A Short", id("UCwren"), "Workshop Wren", 30, true, null)
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("a", 1))))
+        // As an older Forage stored them: the cleanup runs first, so it's seen on the next check.
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("a", 1), undated)))
+        store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("a", 1))))
+        assertEquals(listOf("a"), store.uploads().map { it.video.id.id })
+    }
 }

@@ -233,8 +233,25 @@ class YouTubeSource : ExtractorSource {
         require(channel.platform == platform) { "Not a YouTube channel: $channel" }
         val info = ChannelInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/channel/${channel.id}")
         val tab = info.tabs.firstOrNull { ChannelTabs.SHORTS in it.contentFilters } ?: return@guarded emptyList()
+        // The tab says nothing of when they went up; the channel's RSS feed does, for its latest 15
+        // uploads. Those it doesn't list are older than that, and stay undated.
+        val dates = uploadDates(channel.id)
         stubs(ChannelTabInfo.getInfo(ServiceList.YouTube, tab).relatedItems)
-            .map { it.copy(isShort = true, channel = it.channel ?: channel, channelName = it.channelName ?: info.name) }
+            .map { it.copy(isShort = true, channel = it.channel ?: channel, channelName = it.channelName ?: info.name, uploadedAt = it.uploadedAt ?: dates[it.id.id]) }
+    }
+
+    /** When a channel's latest uploads (Shorts and all) went up, by video id, from its RSS feed; empty if it can't be read. */
+    private fun uploadDates(channelId: String): Map<String, java.time.Instant> {
+        val connection = java.net.URI("https://www.youtube.com/feeds/videos.xml?channel_id=$channelId").toURL().openConnection() as java.net.HttpURLConnection
+        return try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 10_000
+            if (connection.responseCode != 200) emptyMap() else feedDates(connection.inputStream.use { String(it.readBytes()) })
+        } catch (e: java.io.IOException) {
+            emptyMap()
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /** Shorts have an upright picture (1080×1920) next to the usual wide ones. */
@@ -282,3 +299,11 @@ class YouTubeSource : ExtractorSource {
         const val WEB_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
     }
 }
+
+/** The publishing time of each entry of a YouTube RSS feed, by video id (the feed's own date, before its entries, left out). */
+internal fun feedDates(xml: String): Map<String, java.time.Instant> =
+    xml.split("<entry>").drop(1).mapNotNull { entry ->
+        val id = Regex("<yt:videoId>([^<]+)</yt:videoId>").find(entry)?.groupValues?.get(1) ?: return@mapNotNull null
+        val published = Regex("<published>([^<]+)</published>").find(entry)?.groupValues?.get(1) ?: return@mapNotNull null
+        runCatching { id to java.time.OffsetDateTime.parse(published).toInstant() }.getOrNull()
+    }.toMap()
