@@ -408,7 +408,8 @@ private fun CataloguePage(model: AppModel) {
     val c = MaterialTheme.colorScheme
     val compact = LocalCompact.current
     Column {
-        if (model.isPrivate) {
+        // A choice only where the vault has a site of its own (Full); without one it's for YouTube.
+        if (model.isPrivate && model.vaultSite != null) {
             SwitchRow(
                 title = "Also use YouTube in this vault",
                 text = "For YouTube videos you'd rather keep out of your main library: search then lets you choose, and Discover " +

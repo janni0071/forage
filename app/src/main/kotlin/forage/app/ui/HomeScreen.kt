@@ -191,13 +191,17 @@ private fun GetStarted(model: AppModel, onImport: () -> Unit) {
     var confirmDownload by remember { mutableStateOf(false) }
     val steps = buildList {
         if (model.isPrivate) {
-            // The private vault starts empty, with the site to search and its catalogue to fetch.
+            // The private vault starts empty: with a site of its own (Full) that's what it searches and
+            // whose performers it follows; without (Standard), it's for YouTube.
+            val site = model.followsPerformers
             add(Step("Find videos with the search bar", model.hasSearched, "Search", model::askForSearch,
-                "It searches the site. Tap a result to open it; Play hands it to your player."))
+                (if (site) "It searches the site." else "It searches YouTube.") + " Tap a result to open it; Play hands it to your player."))
             add(Step("Like a few videos", model.profileSize >= 3, null, {},
                 "Discover recommends from what you like, and nothing else."))
-            add(Step("Follow your favourite performers", model.following.isNotEmpty(), null, {},
+            if (site) add(Step("Follow your favourite performers", model.following.isNotEmpty(), null, {},
                 "Tap Follow on a video's page, or tap a tag with their name. Their new videos show under Subscriptions."))
+            else add(Step("Follow a few channels", model.following.isNotEmpty(), null, {},
+                "Tap Follow on a video's page, or paste a channel's link in Subscriptions. Their new videos show there, kept in this vault."))
             if (model.offersCatalogue) {
                 add(Step("Download the catalogue (optional)", model.catalogueInfo != null, "Download", { confirmDownload = true },
                     "The site's public list of all its videos, about 1.6 GB to download and 1.3 GB on this device. With it, " +

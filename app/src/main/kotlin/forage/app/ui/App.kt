@@ -32,7 +32,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.outlined.Face3
+import androidx.compose.material.icons.outlined.RecentActors
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.BasicTextField
@@ -220,8 +220,11 @@ private val TABS = listOf(
     Triple(Screen.LIBRARY, Icons.Outlined.VideoLibrary, "Library"),
 )
 
-/** The subscriptions' icon: in the private vault a face, as it's where the performers you follow are. */
-private fun subscriptionsIcon(model: AppModel) = if (model.isPrivate) Icons.Outlined.Face3 else Icons.Outlined.Subscriptions
+/**
+ * The subscriptions' icon: where performers are followed (the vault with its own site, in Full) a
+ * stack of people's cards, as that's where they are; YouTube's channels everywhere else.
+ */
+private fun subscriptionsIcon(model: AppModel) = if (model.followsPerformers) Icons.Outlined.RecentActors else Icons.Outlined.Subscriptions
 
 @Composable
 private fun Screens(model: AppModel, onImport: () -> Unit) {
