@@ -73,6 +73,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     // after the next video started still reports its own video.
     private var streamReport: (Long, Long) -> Unit = { _, _ -> }
     private var embeddedReport: (Long, Long) -> Unit = { _, _ -> }
+    private var embeddedShape: (Float) -> Unit = {}
 
     /**
      * Where the embedded video is, once Forage has taken over its controls (the page then shows
@@ -239,10 +240,27 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     private fun reportEmbedded() {
         val view = web ?: return
         val reportTo = embeddedReport
+        val shapeTo = embeddedShape
         view.evaluateJavascript(VIDEO_POSITION) { answer ->
-            // "12.3,845.1", or an empty answer before there's a video.
+            // "12.3,845.1,1080,1920" (where, how long, the picture's width and height), or an
+            // empty answer before there's a video.
             val parts = answer.trim('"').split(',').mapNotNull { it.toDoubleOrNull() }
-            if (parts.size == 2 && parts[1].isFinite() && parts[1] > 0) reportTo(parts[0].toLong(), parts[1].toLong())
+            if (parts.size >= 2 && parts[1].isFinite() && parts[1] > 0) reportTo(parts[0].toLong(), parts[1].toLong())
+            if (parts.size == 4 && parts[2] > 0 && parts[3] > 0) shapeTo((parts[2] / parts[3]).toFloat())
+        }
+    }
+
+    /**
+     * The embedded video's shape as soon as its picture is known (an upright one gets an upright
+     * frame), asked every second for a while; the positions every few seconds keep it current.
+     */
+    private fun checkShape(view: WebView, tries: Int) {
+        if (web !== view || tries >= SHAPE_TRIES) return
+        val shapeTo = embeddedShape
+        view.evaluateJavascript(VIDEO_SHAPE) { answer ->
+            val parts = answer.trim('"').split(',').mapNotNull { it.toDoubleOrNull() }
+            if (parts.size == 2 && parts[0] > 0 && parts[1] > 0) shapeTo((parts[0] / parts[1]).toFloat())
+            else main.postDelayed({ checkShape(view, tries + 1) }, 1000)
         }
     }
 
@@ -307,6 +325,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         val url = playback.embedUrl!!
         val embed = android.net.Uri.parse(url)
         embeddedReport = report
+        embeddedShape = shape
         val resumeAt = startAt
         val length = expected
         val view = WebView(activity).apply {
@@ -337,6 +356,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
                     if (!startScriptSupported) view.evaluateJavascript(FULLSCREEN, null)
                     main.postDelayed({ tapToStart(view, 0) }, 1200)
                     main.postDelayed({ takeOver(view, length, 0) }, 1500)
+                    main.postDelayed({ checkShape(view, 0) }, 1500)
                     if (resumeAt != null) main.postDelayed({ resumeEmbedded(view, resumeAt, length, 0) }, 1500)
                 }
             }
@@ -467,8 +487,17 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         /** Where the page's video is, as "seconds,duration"; empty before there's a video. */
         const val VIDEO_POSITION = """(function () {
             var video = document.querySelector('video');
-            return video && isFinite(video.duration) ? video.currentTime + ',' + video.duration : '';
+            return video && isFinite(video.duration) ? video.currentTime + ',' + video.duration + ',' + video.videoWidth + ',' + video.videoHeight : '';
         })()"""
+
+        /** The page's video's picture size, "1080,1920", once it's known; empty before. */
+        const val VIDEO_SHAPE = """(function () {
+            var video = document.querySelector('video');
+            return video && video.videoWidth > 0 ? video.videoWidth + ',' + video.videoHeight : '';
+        })()"""
+
+        /** How many times, a second apart, the embedded video's shape is asked for before the positions take over. */
+        const val SHAPE_TRIES = 30
 
         /** Goes to a moment in the page's video once it plays and is as long as the video should be. */
         const val SEEK_WHEN_READY = """function (seconds, length) {

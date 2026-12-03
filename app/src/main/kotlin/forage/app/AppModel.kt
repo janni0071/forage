@@ -1061,7 +1061,7 @@ class AppModel(
         if (videoPage?.id == id) return
         // Only the page on screen plays.
         videoStack = videoStack.map { if (it.playing) it.copy(playing = false, playback = null) else it } +
-            VideoPage(id, title, channel, channelName, durationSeconds, uploadedAt, loading = true)
+            VideoPage(id, title, channel, channelName, durationSeconds, uploadedAt, loading = true, aspect = shapes[id])
         launchQuiet { loadPage(id, fetch = true) }
     }
 
@@ -2649,9 +2649,16 @@ class AppModel(
     /** True while an upright video plays: its full screen stays upright. */
     val playingUpright: Boolean get() = videoPage?.let { it.playing && upright(it) } == true
 
+    /**
+     * The shapes players reported while Forage runs, so a video's page opens in its shape the next
+     * time (the private site's lists don't say which videos stand upright).
+     */
+    private val shapes = HashMap<PlatformId, Float>()
+
     /** The player says what shape [id]'s picture is. */
     fun noteShape(id: PlatformId, aspect: Float) {
         if (!aspect.isFinite() || aspect <= 0f) return
+        shapes[id] = aspect
         if (videoPage?.id == id && videoPage?.aspect?.let { kotlin.math.abs(it - aspect) < 0.01f } == true) return
         updatePage(id) { it.copy(aspect = aspect) }
     }
