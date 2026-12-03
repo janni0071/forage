@@ -55,7 +55,8 @@ interface VideoSurface {
      * if it's not playing already. [expectedSeconds] is how long the video is, where known, to tell
      * it from an ad before it. [onFullscreen] asks to fill the screen or to leave it; [onProblem]
      * says it won't play after all; [onEnded] says it played to the end; [onPosition] says every
-     * few seconds, and on pausing, how far in it is (seconds, out of how many).
+     * few seconds, and on pausing, how far in it is (seconds, out of how many); [onShape] says the
+     * picture's shape (width over height) once it's known.
      */
     @Composable
     fun Player(
@@ -67,6 +68,7 @@ interface VideoSurface {
         onProblem: (String) -> Unit,
         onEnded: () -> Unit,
         onPosition: (seconds: Long, duration: Long) -> Unit,
+        onShape: (Float) -> Unit,
         modifier: Modifier,
     )
 
@@ -77,12 +79,27 @@ interface VideoSurface {
 /** The platform's player; null where videos go to other apps. */
 val LocalVideoSurface = staticCompositionLocalOf<VideoSurface?> { null }
 
-/** Where the video on [page] plays: the player once its streams are known, and what to do if it won't play. */
+/**
+ * Where the video on [page] plays: the player once its streams are known, and what to do if it won't
+ * play. Wide videos fill the width; an upright one (a Short) stands [uprightHeight] tall in the
+ * middle, in its own shape.
+ */
 @Composable
-fun PlayerArea(model: AppModel, page: VideoPage, modifier: Modifier = Modifier) {
+fun PlayerArea(model: AppModel, page: VideoPage, modifier: Modifier = Modifier, uprightHeight: androidx.compose.ui.unit.Dp? = null) {
+    if (uprightHeight != null && model.upright(page)) {
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            PlayerFrame(model, page, Modifier.height(uprightHeight).aspectRatio(page.aspect ?: (9f / 16f), matchHeightConstraintsFirst = true))
+        }
+    } else {
+        PlayerFrame(model, page, modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    }
+}
+
+@Composable
+private fun PlayerFrame(model: AppModel, page: VideoPage, modifier: Modifier) {
     val surface = LocalVideoSurface.current
     Box(
-        modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color.Black),
+        modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black),
         contentAlignment = Alignment.Center,
     ) {
         val playback = page.playback
@@ -121,6 +138,7 @@ fun PlayerArea(model: AppModel, page: VideoPage, modifier: Modifier = Modifier) 
                 onProblem = { model.playbackFailed(page.id, it) },
                 onEnded = {},
                 onPosition = { seconds, duration -> model.notePosition(page.id, seconds, duration) },
+                onShape = { model.noteShape(page.id, it) },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -182,6 +200,7 @@ fun FullscreenPlayer(model: AppModel) {
             onProblem = { model.playbackFailed(page.id, it) },
             onEnded = { model.playerFullscreen = false },
             onPosition = { seconds, duration -> model.notePosition(page.id, seconds, duration) },
+            onShape = { model.noteShape(page.id, it) },
             modifier = Modifier.fillMaxSize(),
         )
     }

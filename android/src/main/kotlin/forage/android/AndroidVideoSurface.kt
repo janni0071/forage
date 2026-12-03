@@ -65,6 +65,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     private var ended: () -> Unit = {}
     private var wantsFullscreen: (Boolean) -> Unit = {}
     private var report: (Long, Long) -> Unit = { _, _ -> }
+    private var shape: (Float) -> Unit = {}
     private var startAt: Long? = null
     private var expected: Long? = null
 
@@ -101,6 +102,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         onProblem: (String) -> Unit,
         onEnded: () -> Unit,
         onPosition: (seconds: Long, duration: Long) -> Unit,
+        onShape: (Float) -> Unit,
         modifier: Modifier,
     ) {
         val currentProblem by rememberUpdatedState(onProblem)
@@ -111,6 +113,8 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         ended = { currentEnded() }
         wantsFullscreen = { currentFullscreen(it) }
         report = { seconds, duration -> currentPosition(seconds, duration) }
+        val currentShape by rememberUpdatedState(onShape)
+        shape = { currentShape(it) }
         this.startAt = startAt
         expected = expectedSeconds
         DisposableEffect(Unit) {
@@ -187,6 +191,13 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
                 // Paused: worth noting where, in case Forage is closed next.
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (!isPlaying) reportStream()
+                }
+
+                // The picture's shape: an upright one (a Short) gets an upright frame.
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        shape(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
+                    }
                 }
             })
             if (from != null) setMediaSource(source, from.first) else setMediaSource(source)

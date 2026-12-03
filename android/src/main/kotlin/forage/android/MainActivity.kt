@@ -136,8 +136,9 @@ class MainActivity : ComponentActivity() {
         val nowSideways = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         val active = app.model?.let { it.privateModel ?: it }
         if (nowSideways && !sideways) active?.turnedSideways()
-        // Upright again: full screen ends, as on YouTube.
-        if (!nowSideways && sideways) {
+        // Upright again: full screen ends, as on YouTube; not an upright video's, which turns the
+        // screen upright itself.
+        if (!nowSideways && sideways && !(active?.playerFullscreen == true && active.playingUpright)) {
             videos.leavePageFullscreen()
             active?.playerFullscreen = false
         }
@@ -162,9 +163,14 @@ class MainActivity : ComponentActivity() {
     } }
 
     /** Full screen: the video across the whole screen, sideways, without the system's bars. */
-    private fun fillScreen(on: Boolean) {
-        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (on && heldSideways.canDetectOrientation()) heldSideways.enable() else heldSideways.disable()
+    /** Full screen sideways, or upright for an upright video (a Short), which sideways would only be smaller. */
+    private fun fillScreen(on: Boolean, upright: Boolean = false) {
+        requestedOrientation = when {
+            !on -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            upright -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (on && !upright && heldSideways.canDetectOrientation()) heldSideways.enable() else heldSideways.disable()
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -224,7 +230,8 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = videos.inPageFullscreen) { videos.leavePageFullscreen() }
             val fullscreen = active.playerFullscreen
             val anyFullscreen = fullscreen || videos.inPageFullscreen
-            LaunchedEffect(anyFullscreen) { fillScreen(anyFullscreen) }
+            val upright = fullscreen && active.playingUpright
+            LaunchedEffect(anyFullscreen, upright) { fillScreen(anyFullscreen, upright) }
             ForageTheme(dark = dark, vault = active.vaultLook) {
                 // Drawn edge to edge; the content keeps clear of the status and navigation bars
                 // (all but a video playing full screen, which hides them).

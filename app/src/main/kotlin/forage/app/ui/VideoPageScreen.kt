@@ -110,6 +110,8 @@ fun VideoPageScreen(model: AppModel, page: VideoPage) {
         val relatedWidth = if (maxWidth >= 1300.dp) 400.dp else 340.dp
         // The picture takes a little over half the height at most, so Play shows without scrolling.
         val mainWidth = if (compact) Dp.Infinity else minOf(880.dp, maxHeight * 0.55f * 16f / 9f)
+        // An upright video (a Short) stands this tall: big, with the title and Play still in view.
+        val uprightHeight = maxHeight * 0.6f
         val related = page.details?.related.orEmpty().filter { model.settings.showShorts || !it.isShort }
         val listState = rememberLazyListState()
         LaunchedEffect(page.id) { listState.scrollToItem(0) }
@@ -123,11 +125,11 @@ fun VideoPageScreen(model: AppModel, page: VideoPage) {
                     // A playing video stays put while the rest scrolls.
                     if (page.playing) {
                         BackRow(model)
-                        PlayerArea(model, page, Modifier.widthIn(max = mainWidth).padding(end = gutter))
+                        PlayerArea(model, page, Modifier.widthIn(max = mainWidth).padding(end = gutter), uprightHeight)
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(end = gutter, bottom = 48.dp)) {
                         if (!page.playing) item { BackRow(model) }
-                        item { Main(model, page, mainWidth) }
+                        item { Main(model, page, mainWidth, uprightHeight) }
                     }
                 }
                 val sideState = rememberLazyListState()
@@ -145,7 +147,7 @@ fun VideoPageScreen(model: AppModel, page: VideoPage) {
                 if (page.playing) {
                     Column(Modifier.padding(start = if (compact) 16.dp else 32.dp, end = if (compact) 16.dp else 32.dp, top = if (compact) 4.dp else 24.dp)) {
                         BackRow(model)
-                        PlayerArea(model, page, Modifier.widthIn(max = mainWidth))
+                        PlayerArea(model, page, Modifier.widthIn(max = mainWidth), uprightHeight)
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -158,7 +160,7 @@ fun VideoPageScreen(model: AppModel, page: VideoPage) {
                         ),
                     ) {
                         if (!page.playing) item { BackRow(model) }
-                        item { Main(model, page, mainWidth) }
+                        item { Main(model, page, mainWidth, uprightHeight) }
                         relatedItems(model, page, related)
                     }
                     Scrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -173,14 +175,14 @@ private fun BackRow(model: AppModel) = BackLink(if (model.videoStack.size > 1) "
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
+private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: Dp) {
     val c = MaterialTheme.colorScheme
     val compact = LocalCompact.current
     val metadata = page.details?.metadata
     // Wide enough for a big picture, narrow enough that Play stays in view.
     Column(Modifier.widthIn(max = maxWidth)) {
         // While it plays, the player sits above the page instead.
-        if (!page.playing) BigVideoThumbnail(model, page)
+        if (!page.playing) BigVideoThumbnail(model, page, uprightHeight)
 
         Text(
             page.shownTitle ?: "Untitled video",
@@ -318,22 +320,34 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp) {
 
 /** The thumbnail: previews on hover or while held, and plays when clicked or tapped. */
 @Composable
-private fun BigVideoThumbnail(model: AppModel, page: VideoPage) {
+private fun BigVideoThumbnail(model: AppModel, page: VideoPage, uprightHeight: Dp) {
+    // An upright video (a Short) shows its upright picture, standing in the middle.
+    if (model.upright(page)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            VideoPicture(model, page, Modifier.height(uprightHeight).aspectRatio(page.aspect ?: (9f / 16f), matchHeightConstraintsFirst = true), upright = true)
+        }
+    } else {
+        VideoPicture(model, page, Modifier.fillMaxWidth().aspectRatio(16f / 9f), upright = false)
+    }
+}
+
+@Composable
+private fun VideoPicture(model: AppModel, page: VideoPage, modifier: Modifier, upright: Boolean) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     var holding by remember(page.id) { mutableStateOf(false) }
     val zoom by animateFloatAsState(if (hovered) 1.02f else 1f)
     Box(
-        Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+        modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .hoverable(hover)
             .pointerHoverIcon(PointerIcon.Hand)
             .tapOrHold(model.platform.isMobile, { if (!page.gone) model.playPage() }) { holding = it },
     ) {
-        if (model.showThumbnails) ThumbnailImage(model, page.id, large = true, zoom = zoom, preview = hovered || holding)
+        if (model.showThumbnails) {
+            if (upright) PortraitThumbnail(model, page.id) else ThumbnailImage(model, page.id, large = true, zoom = zoom, preview = hovered || holding)
+        }
         if (!holding) {
             Box(
                 Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = if (hovered) 0.7f else 0.45f)),

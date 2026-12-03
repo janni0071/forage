@@ -178,6 +178,8 @@ data class VideoPage(
     /** Why it won't play here, if it won't. */
     val playbackProblem: String? = null,
     val inLibrary: VideoInLibrary = VideoInLibrary(),
+    /** The picture's shape (width over height), once the player has said; null before. */
+    val aspect: Float? = null,
     /** Which of [creators] the library follows. */
     val following: Set<PlatformId> = emptySet(),
 ) {
@@ -1067,8 +1069,11 @@ class AppModel(
 
     fun showLater(item: LaterItem) = showVideo(item.id, item.title, null, item.channelName, item.durationSeconds, item.uploadedAt)
 
-    fun showVideo(stub: VideoStub) =
+    fun showVideo(stub: VideoStub) {
+        // Known to be a Short: its page shows it upright from the start.
+        if (stub.isShort && stub.id !in shortIds) shortIds = shortIds + stub.id
         showVideo(stub.id, stub.title, stub.channel, stub.channelName, stub.durationSeconds, stub.uploadedAt)
+    }
 
     fun showRow(row: LibraryRow) = showVideo(row.id, row.title, null, row.channelName, row.durationSeconds)
 
@@ -2625,10 +2630,30 @@ class AppModel(
         playHere(page.id, record = false)
     }
 
-    /** The phone turned sideways while a video plays on its page: it fills the screen, as on YouTube. */
+    /**
+     * The phone turned sideways while a video plays on its page: it fills the screen, as on YouTube.
+     * Not an upright one (a Short): sideways, it would only be smaller.
+     */
     fun turnedSideways() {
         val page = videoPage ?: return
-        if (page.playing && page.playback != null && page.playbackProblem == null) playerFullscreen = true
+        if (page.playing && page.playback != null && page.playbackProblem == null && !upright(page)) playerFullscreen = true
+    }
+
+    /**
+     * Whether [page]'s video stands upright: as its player says once playing, before that if it's
+     * known to be a Short (a Short's page shows its upright picture).
+     */
+    fun upright(page: VideoPage): Boolean =
+        page.aspect?.let { it < 1f } ?: (page.details?.metadata?.isShort == true || page.id in shortIds)
+
+    /** True while an upright video plays: its full screen stays upright. */
+    val playingUpright: Boolean get() = videoPage?.let { it.playing && upright(it) } == true
+
+    /** The player says what shape [id]'s picture is. */
+    fun noteShape(id: PlatformId, aspect: Float) {
+        if (!aspect.isFinite() || aspect <= 0f) return
+        if (videoPage?.id == id && videoPage?.aspect?.let { kotlin.math.abs(it - aspect) < 0.01f } == true) return
+        updatePage(id) { it.copy(aspect = aspect) }
     }
 
     /** The player couldn't play it after all (a stream refused, say). */
