@@ -146,6 +146,8 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setShowNextButton(false)
                     setShowPreviousButton(false)
+                    // CC: shows where the video has subtitles, to switch them on and choose one.
+                    setShowSubtitleButton(true)
                 }
             },
             update = { view ->
@@ -171,7 +173,14 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             .setDefaultRequestProperties(playback.headers - "User-Agent")
         playback.headers["User-Agent"]?.let(http::setUserAgent)
         val streams = ProgressiveMediaSource.Factory(http)
-        val video = streams.createMediaSource(MediaItem.fromUri(playback.videoUrl!!))
+        // The subtitles go with the video, for the player's CC button; none shows until chosen.
+        val subtitles = playback.subtitles.map {
+            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
+                .setMimeType(it.mimeType).setLanguage(it.language).setLabel(it.label).build()
+        }
+        val video = if (subtitles.isEmpty()) streams.createMediaSource(MediaItem.fromUri(playback.videoUrl!!))
+        else androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http)
+            .createMediaSource(MediaItem.Builder().setUri(playback.videoUrl!!).setSubtitleConfigurations(subtitles).build())
         val source = playback.audioUrl?.let { MergingMediaSource(video, streams.createMediaSource(MediaItem.fromUri(it))) } ?: video
         val player = ExoPlayer.Builder(activity).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)

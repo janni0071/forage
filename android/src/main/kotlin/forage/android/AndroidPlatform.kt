@@ -73,6 +73,13 @@ class AndroidPlatform(private val context: Context) : Platform {
         false
     }
 
+    override fun share(title: String?, url: String): String? {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+        title?.let { send.putExtra(Intent.EXTRA_TITLE, it).putExtra(Intent.EXTRA_SUBJECT, it) }
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return null
+    }
+
     override fun automaticUiScale() = 1f
 
     override val hasPrivateVault = true

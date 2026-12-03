@@ -65,6 +65,12 @@ interface Platform {
     /** Opens a web page in the browser; false where it can't. */
     fun openLink(url: String): Boolean
 
+    /**
+     * Shares a video's link: the phone's share sheet, or on a computer, the link to the clipboard.
+     * Says what it did ("Link copied"), or null when there's nothing to say (the sheet shows).
+     */
+    fun share(title: String?, url: String): String?
+
     /** The interface size to use when the user hasn't chosen one. */
     fun automaticUiScale(): Float
 

@@ -2669,6 +2669,16 @@ class AppModel(
         updatePage(page.id) { it.copy(playing = false, playback = null, playbackProblem = null) }
     }
 
+    /** Shares the link of the video on screen, as the platform shares things. */
+    fun sharePage() {
+        val page = videoPage ?: return
+        message = try {
+            platform.share(page.shownTitle, source.watchUrl(page.id))
+        } catch (e: Exception) {
+            "Couldn't share it: ${e.message ?: e}"
+        }
+    }
+
     /** Hands the video on screen to another app after all (LibreTube, NewPipe, a browser). */
     fun playElsewhere() {
         val page = videoPage ?: return

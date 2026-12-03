@@ -121,7 +121,12 @@ data class Playback(
     val headers: Map<String, String> = emptyMap(),
     /** Every audio track there is to choose from, when there's more than one (dubbed ones, say); [audioUrl] is the one playing. */
     val audioTracks: List<AudioTrack> = emptyList(),
+    /** Subtitles there are to switch on (the uploader's, then the platform's automatic ones); none shown unless chosen. */
+    val subtitles: List<SubtitleTrack> = emptyList(),
 )
+
+/** One subtitle file: where it is, its name ("English (auto-generated)"), its language tag and its type (a MIME type). */
+data class SubtitleTrack(val url: String, val label: String, val language: String?, val mimeType: String)
 
 /** One of a video's audio tracks: its stream, its name ("English (original)", say), and whether it's the one it was made with. */
 data class AudioTrack(val url: String, val label: String, val original: Boolean)

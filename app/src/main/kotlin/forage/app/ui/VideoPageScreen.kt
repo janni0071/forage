@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -253,7 +255,7 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: 
         val liked = page.state == VideoState.LIKED
         val rejected = page.state == VideoState.NOT_INTERESTED
         val inPlaylists = page.inLibrary.playlists
-        val actions: @Composable () -> Unit = {
+        val actions: @Composable RowScope.() -> Unit = {
             PageAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked) { model.choose(VideoState.LIKED) }
             PageAction(if (rejected) Icons.Filled.Block else Icons.Outlined.Block, "Not interested", rejected) { model.choose(VideoState.NOT_INTERESTED) }
             PageAction(
@@ -269,6 +271,8 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: 
                 },
                 inPlaylists.isNotEmpty(),
             ) { model.openAddToPlaylist(listOf(page.id)) }
+            // The phone's share sheet; on a computer, the link to the clipboard.
+            PageAction(Icons.Outlined.Share, "Share", false, onClick = model::sharePage)
         }
         if (compact) {
             Box(Modifier.padding(top = 14.dp)) { play() }
@@ -419,12 +423,13 @@ private fun CreatorRow(model: AppModel, creator: Creator, following: Boolean) {
 
 /** A round button with its label below, as in a phone's share sheet; filled while it's on. */
 @Composable
-private fun PageAction(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun RowScope.PageAction(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
         Modifier
-            // A phone fits four in a row, so a long label takes two lines there; a window has room for one.
-            .width(if (LocalCompact.current) 84.dp else 104.dp)
+            // A phone shares its width out among them, so a long label takes two lines there; a
+            // window has room for one.
+            .then(if (LocalCompact.current) Modifier.weight(1f) else Modifier.width(104.dp))
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)

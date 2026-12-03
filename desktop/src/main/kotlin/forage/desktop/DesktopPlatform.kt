@@ -137,6 +137,11 @@ object DesktopPlatform : Platform {
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }.isSuccess ||
             runCatching { ProcessBuilder("xdg-open", url).start() }.isSuccess
 
+    override fun share(title: String?, url: String): String? {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
+        return "Link copied: paste it wherever you'd like to share it"
+    }
+
     override fun automaticUiScale(): Float = automaticZoom()
 
     override val hasPrivateVault = true
