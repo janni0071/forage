@@ -115,6 +115,7 @@ class PornhubSourceTest {
         assertEquals(id, PornhubSource.parseLink("https://de.pornhub.com/view_video.php?pkey=1&viewkey=ph5f1a2b3c4d"))
         assertEquals(id, PornhubSource.parseLink("https://www.pornhub.com/embed/ph5f1a2b3c4d"))
         assertEquals(id, PornhubSource.parseLink("pornhub:ph5f1a2b3c4d"))
+        assertEquals(PlatformId("pornhub", "680907ea22b56"), PornhubSource.parseLink("https://www.pornhub.com/shorties/680907ea22b56"))
         assertNull(PornhubSource.parseLink("https://example.com/view_video.php?viewkey=ph5f1a2b3c4d"))
         assertNull(PornhubSource.parseLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         assertNull(PornhubSource.parseLink("https://www.pornhub.com/categories"))

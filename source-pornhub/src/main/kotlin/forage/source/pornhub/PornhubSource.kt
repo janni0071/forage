@@ -333,7 +333,7 @@ class PornhubSource(
         private val NOT_FOUND = listOf("no video", "not found", "no such", "removed", "deleted", "inactive")
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-        /** `view_video.php?viewkey=…` and `/embed/…` links on the site's domains, or `pornhub:<viewkey>`. */
+        /** `view_video.php?viewkey=…`, `/embed/…` and `/shorties/…` links on the site's domains, or `pornhub:<viewkey>`. */
         fun parseLink(text: String): PlatformId? {
             val t = text.trim()
             if (t.startsWith("$PLATFORM:")) return t.removePrefix("$PLATFORM:").takeIf(VIEWKEY::matches)?.let { PlatformId(PLATFORM, it) }
@@ -348,6 +348,8 @@ class PornhubSource(
             val path = uri.path.orEmpty()
             val raw = when {
                 path.startsWith("/embed/") -> path.removePrefix("/embed/").substringBefore('/')
+                // Shorties (the site's upright feed) are ordinary videos under their own address.
+                path.startsWith("/shorties/") -> path.removePrefix("/shorties/").substringBefore('/')
                 else -> uri.rawQuery.orEmpty().split('&')
                     .firstOrNull { it.startsWith("viewkey=") }
                     ?.substringAfter('=')

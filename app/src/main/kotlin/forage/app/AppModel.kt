@@ -1881,6 +1881,8 @@ class AppModel(
             else "${unknown.size} of these aren't video links Forage knows, e.g. ${unknown.first().take(60)}"
         }
         val found = ids.filterNotNull().distinct()
+        // A link from the private site's Shorties feed is to an upright video: its page opens upright.
+        words.forEachIndexed { i, word -> if ("/shorties/" in word) ids[i]?.let { shapes.putIfAbsent(it, 9f / 16f) } }
         closeAddDialog()
         runJob(if (found.size == 1) "Adding a video" else "Adding ${found.size} videos", found.size) { update ->
             val titles = ArrayList<String>()
