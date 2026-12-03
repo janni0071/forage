@@ -32,9 +32,13 @@ class PrivateVaultTest {
         override fun search(query: String): List<VideoStub> = emptyList()
         override fun watchUrl(id: PlatformId) = ""
     }
-    /** The real plugin, answering every lookup as gone without touching the network. */
+    /** The real plugin, answering every lookup as gone without touching the network, and its Shorties page with two. */
     private val privatePlatform = forage.source.pornhub.PornhubSource(
-        http = { forage.source.pornhub.PornhubSource.Http.Response(200, """{"code":"2002","message":"No video with this ID."}""") },
+        http = { uri ->
+            if (uri.path == "/shorties") forage.source.pornhub.PornhubSource.Http.Response(200, SHORTIES_PAGE)
+            else forage.source.pornhub.PornhubSource.Http.Response(200, """{"code":"2002","message":"No video with this ID."}""")
+        },
+        pause = java.time.Duration.ZERO,
         sleep = {},
     )
     private val model = DesktopModel(
@@ -150,10 +154,10 @@ class PrivateVaultTest {
         vault.welcomeTo(forage.app.WelcomeStep.VAULT_PLATFORMS)
         vault.back()
         assertEquals(forage.app.WelcomeStep.VAULT_LOOK, vault.welcome)
-        // Without YouTube: only the vault's platform, nothing to choose, and no Shorts to show.
+        // Without YouTube: only the vault's platform, nothing to choose; its Shorts are the site's Shorties.
         assertEquals(false, vault.vaultYouTube)
         assertEquals(listOf("pornhub"), vault.searchPlatforms.map { it.first })
-        assertEquals(false, vault.offersShorts)
+        assertEquals(true, vault.offersShorts)
         vault.changeVaultYouTube(true)
         assertEquals(true, vault.offersShorts)
         // With it: the vault's platform still first, so it's what's searched until another is chosen.
@@ -279,5 +283,34 @@ class PrivateVaultTest {
         assertEquals(2, servers[1].asked)
         assertEquals(1, AdBlocking.blockedCount)
         AdBlocking.clear()
+    }
+
+    @Test
+    fun `with Shorts shown, the vault fetches its site's Shorties for Discover, and they open upright`() {
+        unlock("2468", create = true)
+        val vault = assertNotNull(model.privateModel, model.privateError)
+        assertTrue(vault.offersSiteShorts)
+        assertTrue(vault.offersShorts)
+        vault.settings.showShorts = false
+        vault.loadSiteShorts()
+        Thread.sleep(200)
+        assertTrue(vault.siteShorts.isEmpty())
+
+        vault.changeShowShorts(true)
+        val until = System.currentTimeMillis() + 10_000
+        while (vault.siteShorts.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+        val ids = listOf(PlatformId("pornhub", "aaaa1111bb"), PlatformId("pornhub", "cccc2222dd"))
+        assertEquals(ids, vault.siteShortsShown.map { it.id })
+        assertTrue(vault.shortIds.containsAll(ids))
+        assertEquals("https://img.example/aaaa1111bb.jpg", vault.portraitThumbnailUrl(ids[0]))
+        // The main library has none.
+        assertTrue(model.siteShortsShown.isEmpty())
+    }
+
+    private companion object {
+        val SHORTIES_PAGE = "<script>JSON_SHORTIES = insertAfterNthPosition([" + listOf("aaaa1111bb", "cccc2222dd").joinToString(",") {
+            """{"vkey":"$it","videoTitle":"Clip","name":"Uploader","imageUrl":"https://img.example/$it.jpg",""" +
+                """"mediaDefinitions":[{"height":1920,"width":1080}],"trackingTimeWatched":{"video_duration":30}}"""
+        } + "], prerollObject, 8);</script>"
     }
 }

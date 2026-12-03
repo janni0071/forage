@@ -201,4 +201,49 @@ class PornhubSourceTest {
         assertEquals(PlatformId("pornhub", "pornstar/first-last") to "First Last", source.channelFromLink("pornhub.com/pornstar/first-last"))
         assertEquals(null, source.channelFromLink("https://www.pornhub.com/view_video.php?viewkey=ph1"))
     }
+
+    /** A Shorties page shaped like the site's, with placeholder content: the list sits in the page's script. */
+    private fun shortiesPage(vararg keys: String, wide: String? = null) = buildString {
+        append("<html><script>var AD_POSITION = 8,\n        JSON_SHORTIES = insertAfterNthPosition([")
+        val items = keys.map { key ->
+            """{"videoId":1,"vkey":"$key","videoTitle":"Clip $key &amp; more","name":"Uploader $key","isHD":true,""" +
+                """"imageUrl":"https://img.example/videos/202607/30/1/original_1.mp4/rs:fill:720:1280","note":"has ] and \" inside",""" +
+                """"mediaDefinitions":[{"height":1920,"width":1080,"format":"hls"}],"trackingTimeWatched":{"video_duration":45}}"""
+        } + listOfNotNull(wide?.let { """{"vkey":"$it","videoTitle":"Wide","mediaDefinitions":[{"height":720,"width":1280}]}""" })
+        append(items.joinToString(","))
+        append("], prerollObject, AD_POSITION),\n        VIDEO_SHOW = {};</script></html>")
+    }
+
+    @Test
+    fun `the Shorties page's list becomes upright Shorts with their pictures`() {
+        val shorties = PornhubSource.shortiesIn(shortiesPage("aaaa1111bb", "cccc2222dd", wide = "eeee3333ff"))
+        assertEquals(listOf("aaaa1111bb", "cccc2222dd"), shorties.map { it.stub.id.id })
+        val first = shorties.first().stub
+        assertEquals("Clip aaaa1111bb & more", first.title)
+        assertEquals("Uploader aaaa1111bb", first.channelName)
+        assertEquals(45L, first.durationSeconds)
+        assertTrue(first.isShort)
+        assertEquals(Instant.parse("2026-07-30T00:00:00Z"), first.uploadedAt)
+        assertTrue(shorties.first().picture!!.startsWith("https://img.example/"))
+        assertEquals(emptyList(), PornhubSource.shortiesIn("<html>no list here</html>"))
+    }
+
+    @Test
+    fun `the Shorties feed reads the page again while it brings new ones, and remembers their pictures`() {
+        val pages = ArrayDeque(listOf(shortiesPage("aaaa1111bb", "cccc2222dd"), shortiesPage("cccc2222dd", "gggg4444hh"), shortiesPage("gggg4444hh")))
+        val http = FakeHttp { ok(pages.removeFirst()) }
+        val source = source(http)
+        val feed = source.shortsFeed()
+        assertEquals(listOf("aaaa1111bb", "cccc2222dd", "gggg4444hh"), feed.map { it.id.id })
+        assertEquals(3, http.asked.size)
+        assertTrue(http.asked.all { it.path == "/shorties" })
+        assertTrue(source.portraitThumbnailUrl(PlatformId("pornhub", "gggg4444hh"))!!.startsWith("https://img.example/"))
+        assertNull(source.portraitThumbnailUrl(PlatformId("pornhub", "zzzz9999zz")))
+    }
+
+    @Test
+    fun `a Shorties page without a list, or refused, is said so`() {
+        assertFailsWith<SourceException.NotAvailable> { source(FakeHttp { ok("<html>age check</html>") }).shortsFeed() }
+        assertFailsWith<SourceException.Blocked> { source(FakeHttp { PornhubSource.Http.Response(451, "") }).shortsFeed() }
+    }
 }

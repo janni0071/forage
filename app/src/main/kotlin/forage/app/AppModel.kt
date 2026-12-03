@@ -2114,6 +2114,7 @@ class AppModel(
     fun changeShowShorts(on: Boolean) {
         settings.showShorts = on
         launchQuiet { loadUploads() }
+        if (on) loadSiteShorts()
         // The channels' Shorts tabs are looked up only while Shorts are shown.
         if (on) refreshFeeds(force = true)
     }
@@ -2123,8 +2124,60 @@ class AppModel(
         get() = if (!settings.showShorts) emptyList()
         else uploads.filter { it.video.isShort && it.video.id !in watchedIds }.map { it.video }.take(FOLLOWED_SHORTS)
 
-    /** Whether Shorts can turn up here: YouTube is among the platforms searched (the vault without it has none). */
-    val offersShorts: Boolean get() = searchPlatforms.any { it.first == Platforms.YOUTUBE }
+    /**
+     * Whether Shorts can turn up here: YouTube is among the platforms searched, or the vault's own
+     * site has a feed of upright videos ([offersSiteShorts]).
+     */
+    val offersShorts: Boolean get() = searchPlatforms.any { it.first == Platforms.YOUTUBE } || offersSiteShorts
+
+    /** The private vault's site has a feed of upright videos (its Shorties), which Discover shows in a row. */
+    val offersSiteShorts: Boolean
+        get() = isPrivate && vaultSite?.platform?.let { source.forPlatform(it) }
+            ?.let { Capability.SHORTS_FEED in it.capabilities } == true
+
+    /** The vault site's Shorties last fetched, not yet watched; empty until Discover asks with Shorts shown. */
+    var siteShorts by mutableStateOf<List<VideoStub>>(emptyList())
+        private set
+
+    /** Why the site's Shorties couldn't be fetched, the last time they were asked for. */
+    var siteShortsProblem by mutableStateOf<String?>(null)
+        private set
+
+    private var siteShortsAt: Instant? = null
+    private var siteShortsLoading = false
+
+    /**
+     * Fetches the vault site's Shorties for Discover's row, with Shorts shown: once in a while
+     * (their picture links expire), or again when [force]d (a new batch).
+     */
+    fun loadSiteShorts(force: Boolean = false) {
+        if (!offersSiteShorts || !settings.showShorts || siteShortsLoading) return
+        val at = siteShortsAt
+        if (!force && at != null && java.time.Duration.between(at, Instant.now()) < SITE_SHORTS_FRESH) return
+        siteShortsLoading = true
+        launchQuiet {
+            try {
+                val found = runCatching { source.shortsFeed() }
+                found.onSuccess { list ->
+                    siteShorts = list
+                    siteShortsProblem = null
+                    siteShortsAt = Instant.now()
+                    // Their pages open upright.
+                    shortIds = shortIds + list.map { it.id }
+                }.onFailure { e ->
+                    if (e !is SourceException) throw e
+                    siteShortsProblem = e.message
+                }
+            } finally {
+                siteShortsLoading = false
+            }
+        }
+    }
+
+    /** The site's Shorties for Discover's row: not watched, and only while its platform is suggested. */
+    val siteShortsShown: List<VideoStub>
+        get() = if (!settings.showShorts || !offersSiteShorts || discoverPlatform == Platforms.YOUTUBE) emptyList()
+        else siteShorts.filter { it.id !in watchedIds }
 
     /** A Short's upright picture, where its platform has one. */
     fun portraitThumbnailUrl(id: PlatformId): String? = source.portraitThumbnailUrl(id)
@@ -2349,6 +2402,7 @@ class AppModel(
      * after which Discover's take their place by themselves.
      */
     fun discover() {
+        loadSiteShorts(force = true)
         if (models.downloaded && hasRankableLikes()) {
             runDiscover()
             return
@@ -3048,6 +3102,9 @@ class AppModel(
         private const val SHORTS_PER_CHANNEL = 10
         /** Shorts from followed channels in Discover's Shorts row. */
         private const val FOLLOWED_SHORTS = 12
+
+        /** The site's Shorties are fetched again after this long (their picture links expire within a day). */
+        private val SITE_SHORTS_FRESH: java.time.Duration = java.time.Duration.ofMinutes(30)
         /** Tries at getting the model ready (a minute apart) before waiting for Find recommendations. */
         private const val MODEL_ATTEMPTS = 5
         /** Likes beyond this many videos without details wait for "Fetch details". */

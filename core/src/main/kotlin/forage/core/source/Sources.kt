@@ -40,6 +40,8 @@ class Sources(val members: List<ExtractorSource>) : ExtractorSource {
 
     override fun portraitThumbnailUrl(id: PlatformId): String? = byPlatform[id.platform]?.portraitThumbnailUrl(id)
     override fun checkShort(id: PlatformId): Boolean? = byPlatform[id.platform]?.checkShort(id)
+    override fun shortsFeed(): List<VideoStub> =
+        members.filter { Capability.SHORTS_FEED in it.capabilities }.flatMap { it.shortsFeed() }
     override fun channelShorts(channel: PlatformId, name: String?): List<VideoStub> = byPlatform[channel.platform]?.channelShorts(channel, name).orEmpty()
 
     override fun thumbnailUrls(id: PlatformId, large: Boolean, fresh: Boolean): List<String> =

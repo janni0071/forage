@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,8 @@ fun DiscoverScreen(model: AppModel) {
             else if (model.topics.isNotEmpty()) TopicStrip(model)
         }
     }
+    // The vault site's Shorties, with Shorts shown: fetched when Discover opens, once in a while.
+    LaunchedEffect(model.offersSiteShorts) { model.loadSiteShorts() }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(screenPadding())) {
             // On a phone the header scrolls away with the cards; in a window it stays above them.
@@ -94,6 +97,7 @@ fun DiscoverScreen(model: AppModel) {
                     modifier = Modifier.padding(top = 24.dp),
                 )
                 ModelReadiness(model)
+                SiteShorts(model, emptySet(), Modifier.padding(top = 28.dp))
             } else {
                 Box(Modifier.weight(1f).padding(top = if (compact) 0.dp else 16.dp)) {
                     val gridState = rememberLazyGridState()
@@ -123,6 +127,10 @@ fun DiscoverScreen(model: AppModel) {
                         if (shortItems.isNotEmpty() && model.offersShorts) item(span = { GridItemSpan(maxLineSpan) }, key = "shorts") {
                             ShortsShelf(model, shortItems)
                         }
+                        // The vault site's own feed of upright videos, after the batch's Shorts.
+                        if (model.siteShortsShown.isNotEmpty() || (model.siteShortsProblem != null && model.settings.showShorts && model.offersSiteShorts)) item(span = { GridItemSpan(maxLineSpan) }, key = "shorties") {
+                            SiteShorts(model, shortItems.map { it.id }.toSet())
+                        }
                         items(wide.drop(SHORTS_AFTER), key = { it.pick.position }) { PickCard(model, it) }
                     }
                     Scrollbar(gridState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -142,6 +150,25 @@ fun DiscoverScreen(model: AppModel) {
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 80.dp).accentGlow(RoundedCornerShape(16.dp)),
             )
         }
+    }
+}
+
+/**
+ * The vault site's Shorties in an upright row ([AppModel.siteShortsShown]), leaving out those
+ * [shown] already; where they couldn't be fetched, why.
+ */
+@Composable
+private fun SiteShorts(model: AppModel, shown: Set<forage.core.PlatformId>, modifier: Modifier = Modifier) {
+    val items = model.siteShortsShown.filter { it.id !in shown }.map { stub ->
+        ShortItem(stub.id, stub.title, stub.channelName, stub.durationSeconds, { model.showVideo(stub) })
+    }
+    if (items.isNotEmpty()) {
+        ShortsShelf(model, items, modifier, title = "Shorties")
+    } else if (model.siteShortsProblem != null && model.settings.showShorts && model.offersSiteShorts) {
+        Text(
+            "Couldn't load the Shorties: ${model.siteShortsProblem}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier,
+        )
     }
 }
 

@@ -42,7 +42,7 @@ class PornhubSource(
 ) : ExtractorSource {
     override val platform = PLATFORM
     override val displayName = "Pornhub"
-    override val capabilities = setOf(Capability.SEARCH, Capability.DESCRIPTIVE_TAGS, Capability.CHANNEL_FEED)
+    override val capabilities = setOf(Capability.SEARCH, Capability.DESCRIPTIVE_TAGS, Capability.CHANNEL_FEED, Capability.SHORTS_FEED)
 
     /** A GET that returns the status and body; replaceable for tests. */
     fun interface Http {
@@ -73,6 +73,9 @@ class PornhubSource(
     private data class Thumb(val urls: List<String>, val at: Instant, val frames: List<String> = emptyList())
 
     private val thumbs = ConcurrentHashMap<String, Thumb>()
+
+    /** Shorties' upright pictures, from the Shorties page, with when they were seen (their links expire too). */
+    private val portraits = ConcurrentHashMap<String, Pair<String, Instant>>()
     private val gate = Any()
     private var lastRequest: Instant? = null
 
@@ -168,6 +171,44 @@ class PornhubSource(
         if (!pageFound) throw SourceException.NotAvailable("No profile page found for $slug")
         return null
     }
+
+    /**
+     * Shorties, the site's feed of upright videos: the API doesn't list them, but the Shorties page
+     * carries its first few in the page itself. Each visit may bring others, so the page is read a
+     * few times, while it does, for a fuller row.
+     */
+    override fun shortsFeed(): List<VideoStub> {
+        val found = LinkedHashMap<String, VideoStub>()
+        for (visit in 1..SHORTIES_VISITS) {
+            waitForTurn()
+            val response = try {
+                http.get(URI("$SITE/shorties"))
+            } catch (e: java.io.IOException) {
+                if (found.isNotEmpty()) break
+                throw SourceException("Couldn't reach $displayName for its Shorties: ${e.message ?: e}", e)
+            }
+            if (response.status == 403 || response.status == 451 || response.status == 429) {
+                if (found.isNotEmpty()) break
+                throw SourceException.Blocked("$displayName refused its Shorties page (HTTP ${response.status})")
+            }
+            val shorties = if (response.status == 200) shortiesIn(response.body) else emptyList()
+            if (shorties.isEmpty() && found.isEmpty()) {
+                throw SourceException.NotAvailable("$displayName's Shorties page didn't list any Shorties (HTTP ${response.status})")
+            }
+            val before = found.size
+            for (shortie in shorties) {
+                if (found.putIfAbsent(shortie.stub.id.id, shortie.stub) == null) {
+                    shortie.picture?.let { portraits[shortie.stub.id.id] = it to clock() }
+                }
+            }
+            if (found.size == before || found.size >= MAX_SHORTIES) break
+        }
+        return found.values.take(MAX_SHORTIES)
+    }
+
+    /** The upright picture the Shorties page showed for it, while its link is fresh. */
+    override fun portraitThumbnailUrl(id: PlatformId): String? =
+        portraits[id.id]?.takeIf { id.platform == platform && it.second > clock() - THUMB_MAX_AGE }?.first
 
     /** The site's own embed player: the officially permitted way to show its videos elsewhere. */
     override fun playback(id: PlatformId): Playback? =
@@ -329,6 +370,10 @@ class PornhubSource(
         private val THUMB_MAX_AGE = Duration.ofHours(6)
         private const val MAX_NAMED_PERFORMERS = 2
         private const val LOOKUP_ATTEMPTS = 3
+
+        /** A Shorties row has at most this many, from at most this many visits to the page. */
+        private const val MAX_SHORTIES = 15
+        private const val SHORTIES_VISITS = 3
         private val VIEWKEY = Regex("[A-Za-z0-9]{6,40}")
         private val NOT_FOUND = listOf("no video", "not found", "no such", "removed", "deleted", "inactive")
         private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
@@ -356,6 +401,67 @@ class PornhubSource(
                     ?.let { URLDecoder.decode(it, Charsets.UTF_8) }
             }
             return raw?.takeIf(VIEWKEY::matches)
+        }
+
+        /** One Shortie as its page lists it: the video, and its upright picture. */
+        internal data class Shortie(val stub: VideoStub, val picture: String?)
+
+        /**
+         * The Shorties a Shorties page lists: the page's script holds them as JSON
+         * (`JSON_SHORTIES = …([{"vkey": …}, …], …)`), each with its viewkey, title, uploader, length,
+         * upright picture and stream sizes. Ones whose streams are wider than tall are left out.
+         */
+        internal fun shortiesIn(html: String): List<Shortie> {
+            val name = html.indexOf("JSON_SHORTIES")
+            if (name < 0) return emptyList()
+            val start = html.indexOf('[', name).takeIf { it >= 0 && it - name < 80 } ?: return emptyList()
+            val end = closingBracket(html, start) ?: return emptyList()
+            val list = runCatching { Json.parseToJsonElement(html.substring(start, end + 1)) }.getOrNull() as? JsonArray
+                ?: return emptyList()
+            return list.mapNotNull { item ->
+                val video = item as? JsonObject ?: return@mapNotNull null
+                val key = video.string("vkey")?.takeIf(VIEWKEY::matches) ?: return@mapNotNull null
+                val sizes = (video["mediaDefinitions"] as? JsonArray).orEmpty().mapNotNull { def ->
+                    val d = def as? JsonObject ?: return@mapNotNull null
+                    val w = d.string("width")?.toIntOrNull() ?: return@mapNotNull null
+                    val h = d.string("height")?.toIntOrNull() ?: return@mapNotNull null
+                    w to h
+                }
+                if (sizes.isNotEmpty() && sizes.none { (w, h) -> h > w }) return@mapNotNull null
+                val length = ((video["trackingTimeWatched"] as? JsonObject)?.string("video_duration"))?.toLongOrNull()?.takeIf { it > 0 }
+                val picture = video.string("imageUrl")?.takeIf { it.startsWith("https://") }
+                Shortie(
+                    VideoStub(
+                        id = PlatformId(PLATFORM, key),
+                        title = unescape(video.string("videoTitle").orEmpty()).ifBlank { "(no title)" },
+                        channel = null,
+                        channelName = video.string("name")?.let(::unescape)?.ifBlank { null },
+                        durationSeconds = length,
+                        isShort = true,
+                        uploadedAt = picture?.let(::uploadDateFromImage),
+                    ),
+                    picture,
+                )
+            }.distinctBy { it.stub.id }
+        }
+
+        /** Where the JSON array or object opening at [open] closes, skipping what's inside strings. */
+        private fun closingBracket(text: String, open: Int): Int? {
+            var depth = 0
+            var inString = false
+            var i = open
+            while (i < text.length) {
+                val c = text[i]
+                if (inString) {
+                    if (c == '\\') i++ else if (c == '"') inString = false
+                } else when (c) {
+                    '"' -> inString = true
+                    '[', '{' -> depth++
+                    ']', '}' -> if (--depth == 0) return i
+                }
+                i++
+            }
+            return null
         }
 
         /** "10:30" or "1:02:03". */

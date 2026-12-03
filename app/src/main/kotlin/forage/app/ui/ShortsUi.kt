@@ -55,16 +55,17 @@ class ShortItem(
 
 /**
  * Shorts in a row of their own, upright as they're made (9:16), rather than squeezed into the wide
- * cards of ordinary videos; the row scrolls sideways.
+ * cards of ordinary videos; the row scrolls sideways. [title] names the row (the private site
+ * calls its own "Shorties").
  */
 @Composable
-fun ShortsShelf(model: AppModel, shorts: List<ShortItem>, modifier: Modifier = Modifier) {
+fun ShortsShelf(model: AppModel, shorts: List<ShortItem>, modifier: Modifier = Modifier, title: String = "Shorts") {
     if (shorts.isEmpty()) return
     val compact = LocalCompact.current
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
             Icon(Icons.Outlined.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            Text("Shorts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shorts, key = { it.id.toString() }) { ShortCard(model, it, if (compact) 136.dp else 168.dp) }

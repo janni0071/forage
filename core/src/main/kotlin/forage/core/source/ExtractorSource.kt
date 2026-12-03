@@ -50,6 +50,12 @@ interface ExtractorSource {
     /** A Short's upright picture (9:16), where the platform has one; null otherwise. */
     fun portraitThumbnailUrl(id: PlatformId): String? = null
 
+    /**
+     * Upright videos from the platform's own feed of them (the private site's Shorties), marked
+     * as Shorts. Requires [Capability.SHORTS_FEED].
+     */
+    fun shortsFeed(): List<VideoStub> = emptyList()
+
     fun thumbnailUrls(id: PlatformId, large: Boolean = false, fresh: Boolean = false): List<String> =
         listOfNotNull(thumbnailUrl(id, large, fresh))
 
@@ -105,6 +111,9 @@ enum class Capability {
 
     /** [ExtractorSource.channelFeed]: a followed channel's or performer's latest uploads. */
     CHANNEL_FEED,
+
+    /** [ExtractorSource.shortsFeed]: a feed of upright videos to browse, apart from search. */
+    SHORTS_FEED,
 }
 
 /**
