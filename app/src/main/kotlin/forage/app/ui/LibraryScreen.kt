@@ -84,7 +84,6 @@ import forage.app.AppModel
 import forage.app.sorts
 import forage.app.LibraryDialog
 import forage.app.LibraryView
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WatchLater
@@ -880,10 +879,9 @@ private fun LibraryHub(model: AppModel) {
             if (model.recentlyLiked.isNotEmpty()) {
                 item { SectionTitle("Recently liked", "All ${model.profileSize}") { model.openLibrary(LibraryView.LIST, LibrarySource.Liked) } }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(model.recentlyLiked, key = { it.id.toString() }) { row ->
-                            VideoTile(model, row.id, row.title, row.channelName, row.durationSeconds, if (compact) 200.dp else 240.dp) { model.showRow(row) }
-                        }
+                    val tile = if (compact) 200.dp else 240.dp
+                    SidewaysRow(model.recentlyLiked, key = { it.id.toString() }, arrowsAt = tile * 9 / 32) { row ->
+                        VideoTile(model, row.id, row.title, row.channelName, row.durationSeconds, tile) { model.showRow(row) }
                     }
                 }
             }

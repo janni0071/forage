@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,10 +74,8 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
             if (model.later.isNotEmpty()) {
                 item { SectionTitle("Continue", "Watch later · ${model.later.size}") { model.openLibrary(LibraryView.LATER) } }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(model.sortedLater.take(12), key = { it.id.toString() }) { item ->
-                            VideoTile(model, item.id, item.title, item.channelName, item.durationSeconds, tile) { model.showLater(item) }
-                        }
+                    SidewaysRow(model.sortedLater.take(12), key = { it.id.toString() }, arrowsAt = tile * 9 / 32) { item ->
+                        VideoTile(model, item.id, item.title, item.channelName, item.durationSeconds, tile) { model.showLater(item) }
                     }
                 }
             }
@@ -89,12 +85,10 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                 val newCount = model.newUploads
                 item { SectionTitle(if (newCount > 0) "New from your subscriptions · $newCount" else "From your subscriptions", "All") { model.go(Screen.SUBSCRIPTIONS) } }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(uploads.take(12), key = { it.video.id.toString() }) { u ->
-                            val v = u.video
-                            VideoTile(model, v.id, v.title, listOfNotNull(v.channelName, formatAge(v.uploadedAt)).joinToString("  ·  "), v.durationSeconds, tile) {
-                                model.showVideo(v)
-                            }
+                    SidewaysRow(uploads.take(12), key = { it.video.id.toString() }, arrowsAt = tile * 9 / 32) { u ->
+                        val v = u.video
+                        VideoTile(model, v.id, v.title, listOfNotNull(v.channelName, formatAge(v.uploadedAt)).joinToString("  ·  "), v.durationSeconds, tile) {
+                            model.showVideo(v)
                         }
                     }
                 }
@@ -103,11 +97,9 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
             if (model.picks.isNotEmpty()) {
                 item { SectionTitle("From your latest Discover batch", "All ${model.picks.size}") { model.go(Screen.DISCOVER) } }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(model.picks.take(12), key = { it.pick.position }) { view ->
-                            val p = view.pick
-                            VideoTile(model, p.video, p.title, p.channelName, p.durationSeconds, tile) { model.showPick(p) }
-                        }
+                    SidewaysRow(model.picks.take(12), key = { it.pick.position }, arrowsAt = tile * 9 / 32) { view ->
+                        val p = view.pick
+                        VideoTile(model, p.video, p.title, p.channelName, p.durationSeconds, tile) { model.showPick(p) }
                     }
                 }
             } else if (model.profileSize > 0) {
@@ -118,11 +110,9 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                 item { SectionTitle("Recently watched", "History") { model.openLibrary(LibraryView.LIST, LibrarySource.History) } }
                 // All watched: no "Watched" on each.
                 item { androidx.compose.runtime.CompositionLocalProvider(LocalHideWatched provides true) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(model.recentlyWatched, key = { it.id.toString() }) { row ->
-                            VideoTile(model, row.id, row.title, listOfNotNull(row.channelName, formatAge(row.lastSeen)).joinToString("  ·  "), row.durationSeconds, tile) {
-                                model.showRow(row)
-                            }
+                    SidewaysRow(model.recentlyWatched, key = { it.id.toString() }, arrowsAt = tile * 9 / 32) { row ->
+                        VideoTile(model, row.id, row.title, listOfNotNull(row.channelName, formatAge(row.lastSeen)).joinToString("  ·  "), row.durationSeconds, tile) {
+                            model.showRow(row)
                         }
                     }
                 } }
@@ -131,8 +121,7 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
             if (model.following.isNotEmpty()) {
                 item { SectionTitle("Following", "All ${model.following.size}") { model.go(Screen.SUBSCRIPTIONS) } }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(model.following.take(30), key = { it.channel.toString() }) { s ->
+                    SidewaysRow(model.following.take(30), key = { it.channel.toString() }, spacing = 14.dp) { s ->
                             Column(
                                 Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable { model.go(Screen.SUBSCRIPTIONS) }
                                     .pointerHoverIcon(PointerIcon.Hand).padding(vertical = 4.dp),
@@ -149,7 +138,6 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
-                        }
                     }
                 }
             }

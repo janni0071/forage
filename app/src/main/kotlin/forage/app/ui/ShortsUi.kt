@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
@@ -67,9 +65,8 @@ fun ShortsShelf(model: AppModel, shorts: List<ShortItem>, modifier: Modifier = M
             Icon(Icons.Outlined.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(shorts, key = { it.id.toString() }) { ShortCard(model, it, if (compact) 136.dp else 168.dp) }
-        }
+        val width = if (compact) 136.dp else 168.dp
+        SidewaysRow(shorts, key = { it.id.toString() }, arrowsAt = width * 16 / 18) { ShortCard(model, it, width) }
     }
 }
 

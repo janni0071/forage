@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -167,8 +166,7 @@ private fun People(model: AppModel) {
     val withNew = model.uploads.filter { it.isNew }.mapNotNullTo(HashSet()) { it.video.channel }
     // In the order chosen in Manage. Those that are gone stay out: they have nothing to show.
     val ordered = model.sortedFollowing.filter { it.gone == null }
-    LazyRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(ordered, key = { it.channel.toString() }) { f ->
+    SidewaysRow(ordered, key = { it.channel.toString() }, Modifier.padding(bottom = 8.dp), spacing = 10.dp) { f ->
             val selected = model.feedChannel == f.channel
             Column(
                 Modifier
@@ -199,7 +197,6 @@ private fun People(model: AppModel) {
                     modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
                 )
             }
-        }
     }
 }
 
