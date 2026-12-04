@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -355,14 +356,23 @@ private fun PickCard(model: AppModel, view: PickView) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        // Wraps to a second line on narrow cards rather than squeezing a button.
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
-            Action(Icons.Outlined.Block, "Not interested", rejected) { model.feedback(view, Feedback.NOT_INTERESTED) }
-            val saved = Feedback.SAVED in view.feedback
-            // A bookmark alone reads as "save" and keeps the three on one line.
-            Tooltip(tooltip = { Hint(if (saved) "Saved for later; click to remove" else "Save for later") }, delayMillis = 300) {
-                Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
+        val saved = Feedback.SAVED in view.feedback
+        if (LocalCompact.current) {
+            // On a phone: across the card's width, each a broad target for a thumb, taller to tap than it looks.
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TapAction(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback, Modifier.weight(1f)) { model.feedback(view, Feedback.LIKE) }
+                TapAction(Icons.Outlined.Block, "Not interested", rejected, Modifier.weight(1.5f)) { model.feedback(view, Feedback.NOT_INTERESTED) }
+                TapAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved, Modifier.weight(0.8f)) { model.feedback(view, Feedback.SAVED) }
+            }
+        } else {
+            // Wraps to a second line on narrow cards rather than squeezing a button.
+            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Action(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
+                Action(Icons.Outlined.Block, "Not interested", rejected) { model.feedback(view, Feedback.NOT_INTERESTED) }
+                // A bookmark alone reads as "save" and keeps the three on one line.
+                Tooltip(tooltip = { Hint(if (saved) "Saved for later; click to remove" else "Save for later") }, delayMillis = 300) {
+                    Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
+                }
             }
         }
     }
@@ -412,6 +422,40 @@ private fun Action(icon: ImageVector, label: String?, active: Boolean, onClick: 
         if (label != null) {
             Spacer(Modifier.width(5.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/**
+ * [Action] for a thumb: a 36 dp pill filling its share of the row, tappable over 44 dp of height
+ * (the space around it counts too), so it's easy to hit without making the card much taller.
+ */
+@Composable
+private fun TapAction(icon: ImageVector, label: String?, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val content = if (active) c.onPrimaryContainer else c.onSurfaceVariant
+    val touches = remember { MutableInteractionSource() }
+    Box(
+        modifier.height(44.dp).clickable(touches, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (active) c.primaryContainer else c.surfaceContainerHigh)
+                // The ripple shows on the pill, wherever the tap landed.
+                .indication(touches, androidx.compose.material3.ripple())
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, contentDescription = label ?: "Save for later", tint = content, modifier = Modifier.size(18.dp))
+            if (label != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
