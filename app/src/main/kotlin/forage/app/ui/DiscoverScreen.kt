@@ -32,10 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WatchLater
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -123,7 +123,7 @@ fun DiscoverScreen(model: AppModel) {
                                 Action(Icons.Outlined.ThumbUp, null, Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
                                 Action(Icons.Outlined.Block, null, Feedback.NOT_INTERESTED in view.feedback) { model.feedback(view, Feedback.NOT_INTERESTED) }
                                 val saved = Feedback.SAVED in view.feedback
-                                Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
+                                Action(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, null, saved) { model.feedback(view, Feedback.SAVED) }
                             }
                         } + model.followedShorts.filter { s -> shorts.none { it.pick.video == s.id } }.map { stub ->
                             ShortItem(stub.id, stub.title, stub.channelName, stub.durationSeconds, { model.showVideo(stub) })
@@ -328,7 +328,7 @@ private fun PickCard(model: AppModel, view: PickView) {
                 Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ThumbAction(Icons.Outlined.ThumbUp, if (liked) "Liked; click to undo" else "Like", liked, cardHovered) { model.feedback(view, Feedback.LIKE) }
                     ThumbAction(Icons.Outlined.Block, if (rejected) "Not interested; click to undo" else "Not interested", rejected, cardHovered) { model.feedback(view, Feedback.NOT_INTERESTED) }
-                    ThumbAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (saved) "Saved for later; click to remove" else "Save for later", saved, cardHovered) {
+                    ThumbAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later; click to remove" else "Save for later", saved, cardHovered) {
                         model.feedback(view, Feedback.SAVED)
                     }
                 }
@@ -382,7 +382,7 @@ private fun PickCard(model: AppModel, view: PickView) {
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TapAction(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback, Modifier.weight(1f)) { model.feedback(view, Feedback.LIKE) }
                 TapAction(Icons.Outlined.Block, "Not interested", rejected, Modifier.weight(1.5f)) { model.feedback(view, Feedback.NOT_INTERESTED) }
-                TapAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved, Modifier.weight(0.8f)) { model.feedback(view, Feedback.SAVED) }
+                TapAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, null, saved, Modifier.weight(0.8f)) { model.feedback(view, Feedback.SAVED) }
             }
         }
     }
