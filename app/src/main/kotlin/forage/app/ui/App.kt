@@ -85,6 +85,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import forage.app.AppModel
 import forage.app.Screen
@@ -515,7 +516,7 @@ private fun StatusToast(model: AppModel, modifier: Modifier) {
                 if (background != null && text == null) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.inversePrimary)
                 }
-                Text(text ?: background.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
+                Text(text ?: background.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (background != null && text != null) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.inversePrimary)
                 }

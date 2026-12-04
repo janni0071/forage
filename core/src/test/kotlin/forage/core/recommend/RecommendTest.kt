@@ -138,6 +138,33 @@ class RecommendTest {
     }
 
     @Test
+    fun `a new batch puts what the last ones showed further down, unless it matches much better`() {
+        val shown = candidate("shown", v(1f, 0.1f, 0f))
+        val fresh = candidate("fresh", v(1f, 0.15f, 0.05f))
+        val far = candidate("far", v(1f, 0.6f, 0.3f))
+        val config = RankingConfig(slots = 3, explorationSlots = 0, mmrLambda = 1f)
+        assertEquals("shown", Ranker(config).rank(profile, clusters, listOf(shown, fresh, far)).first().candidate.title)
+        // Shown by the last batch: the one about as good takes its place first.
+        val again = Ranker(config).rank(profile, clusters, listOf(shown, fresh, far), shownBefore = mapOf(id("shown") to 1))
+        assertEquals("fresh", again.first().candidate.title)
+        // It's still in the batch, and still above a much looser match.
+        assertTrue(again.indexOfFirst { it.candidate.title == "shown" } < again.indexOfFirst { it.candidate.title == "far" })
+        // Batches further back count for less.
+        val scores = (1..3).map { ago -> Ranker(config).rank(profile, clusters, listOf(shown), shownBefore = mapOf(id("shown") to ago)).single().score }
+        assertTrue(scores[0] < scores[1] && scores[1] < scores[2])
+    }
+
+    @Test
+    fun `with a random, close scores change places from batch to batch`() {
+        val close = (1..8).map { candidate("c$it", v(1f, 0.1f + it * 0.001f, 0f)) }
+        val config = RankingConfig(slots = 8, explorationSlots = 0, maxPerChannel = 8, mmrLambda = 1f)
+        val orders = (1L..6L).map { seed -> Ranker(config).rank(profile, clusters, close, random = kotlin.random.Random(seed)).map { it.candidate.title } }.toSet()
+        assertTrue(orders.size > 1)
+        // Without one, the same every time.
+        assertEquals(1, (1..3).map { Ranker(config).rank(profile, clusters, close).map { it.candidate.title } }.toSet().size)
+    }
+
+    @Test
     fun `candidates found only by search rank below equally similar related videos`() {
         val searched = candidate("searched", v(1f, 0.1f, 0f)).copy(sources = listOf(CandidateSource.Search("dovetails", 0)))
         val related = candidate("related", v(1f, 0.1f, 0f)).copy(sources = listOf(CandidateSource.RelatedTo(wood1)))

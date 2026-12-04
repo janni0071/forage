@@ -1752,8 +1752,12 @@ class AppModel(
         if (ids.isNotEmpty()) fetchDetailsOf(ids)
     }
 
+    /** The names of the platforms [ids] are on ("YouTube", "YouTube and Pornhub"), for what's said while fetching. */
+    private fun platformNames(ids: List<PlatformId>): String =
+        ids.map { it.platform }.distinct().map { source.forPlatform(it)?.displayName ?: it }.joinToString(" and ").ifEmpty { source.displayName }
+
     private fun fetchDetailsOf(ids: List<PlatformId>) {
-        runJob("Fetching details from ${source.displayName}", ids.size) { update ->
+        runJob("Fetching details from ${platformNames(ids)}", ids.size) { update ->
             val job = currentCoroutineContext()[CoroutineJob]
             val summary = MetadataFetcher(source, cache).fetchAll(ids) { id, outcome ->
                 if (job?.isActive == false) throw CancellationException("Stopped")
@@ -1774,7 +1778,7 @@ class AppModel(
                 if (summary.cached > 0) append(", ${summary.cached} already had details")
                 if (summary.unavailable > 0) append(", ${summary.unavailable} no longer available")
                 if (summary.failed > 0) append(", ${summary.failed} failed")
-                if (summary.stoppedEarly) append(". ${source.displayName} kept refusing; try again later to continue")
+                if (summary.stoppedEarly) append(". ${platformNames(ids)} kept refusing; try again later to continue")
             }
         }
     }
@@ -2342,12 +2346,15 @@ class AppModel(
 
     // Topics
 
-    private fun discoverer(embedder: Embedder, withSearch: Boolean = false) = Discover(
+    private fun discoverer(embedder: Embedder, withSearch: Boolean = false, shownBefore: Map<PlatformId, Int> = emptyMap()) = Discover(
         cache, library, profiles, EmbeddingStore(db, embedder), detector(),
         suggestingSource().takeIf { withSearch }, RankingConfig(showShorts = settings.showShorts), searchCache, topicStore,
+        // Each batch samples other likes to search and look around from.
+        seed = System.nanoTime(),
         tagPlatforms = tagPlatforms,
         catalogues = openCatalogue()?.let { mapOf(it.platform to it) }.orEmpty(),
         platforms = suggestedPlatforms(),
+        shownBefore = shownBefore,
     )
 
     /** Groups the profile into topics without running a whole Discover. */
@@ -2426,8 +2433,36 @@ class AppModel(
     var modelProblem by mutableStateOf<String?>(null)
         private set
 
+    /** The batches before the one on screen, newest first, per profile, while Forage runs (see [shownBefore]). */
+    private val earlierBatches = HashMap<Long, ArrayDeque<Set<PlatformId>>>()
+
+    /**
+     * The videos recent batches showed, with how many batches ago (1: the one on screen, kept from
+     * the last run; older ones from this run of Forage), so a new batch shows others first.
+     */
+    private fun shownBefore(): Map<PlatformId, Int> {
+        val shown = HashMap<PlatformId, Int>()
+        profiles.picks(profile).forEach { shown[it.video] = 1 }
+        earlierBatches[profile.id].orEmpty().forEachIndexed { i, batch -> batch.forEach { shown.putIfAbsent(it, i + 2) } }
+        return shown
+    }
+
+    /** A new batch took the place of [shown]'s latest one, which becomes the one before. */
+    private fun batchReplaced(shown: Map<PlatformId, Int>) {
+        val last = shown.filterValues { it == 1 }.keys
+        if (last.isEmpty()) return
+        val batches = earlierBatches.getOrPut(profile.id) { ArrayDeque() }
+        batches.addFirst(last)
+        while (batches.size > EARLIER_BATCHES) batches.removeLast()
+    }
+
     private fun runQuickPicks() = runJob("Finding quick picks") {
-        val found = QuickPicks(cache, library, profiles, suggestingSource(), settings.showShorts, platforms = suggestedPlatforms()).run(profile)
+        val shown = shownBefore()
+        val found = QuickPicks(
+            cache, library, profiles, suggestingSource(), settings.showShorts, platforms = suggestedPlatforms(),
+            shownBefore = shown, random = kotlin.random.Random(System.nanoTime()),
+        ).run(profile)
+        if (found.isNotEmpty()) batchReplaced(shown)
         loadPicks()
         checkPickShorts()
         discoverNote = if (found.isEmpty()) null else "${found.size} quick picks"
@@ -2507,9 +2542,12 @@ class AppModel(
     private fun runDiscover() = runJob("Finding recommendations") { update ->
         update("Loading the models")
         val embedder = embedder(update)
-        update(if (settings.searchYouTube) "Collecting candidates and searching ${source.displayName}" else "Collecting and ranking candidates")
+        // Short: a phone shows two lines. Named after what is searched (the vault without YouTube: only its site).
+        update(if (settings.searchYouTube) "Searching ${suggestingSource().displayName}" else "Ranking")
         try {
-            val result = discoverer(embedder, settings.searchYouTube).run(profile)
+            val shown = shownBefore()
+            val result = discoverer(embedder, settings.searchYouTube, shown).run(profile)
+            batchReplaced(shown)
             val seconds = result.timings.values.sum() / 1000.0
             topics = result.clusters
             topicsCurrent = true
@@ -2613,7 +2651,7 @@ class AppModel(
                 if (currentSource == LibrarySource.History) loadRows()
             }
             val playback = try {
-                source.playback(id) ?: throw SourceException("${source.displayName} offers nothing Forage can play")
+                source.playback(id) ?: throw SourceException("${source.forPlatform(id.platform)?.displayName ?: source.displayName} offers nothing Forage can play")
             } catch (e: SourceException) {
                 updatePage(id) { it.copy(playbackProblem = e.message ?: "It won't play here") }
                 return@launchQuiet
@@ -3102,6 +3140,9 @@ class AppModel(
         private const val SHORTS_PER_CHANNEL = 10
         /** Shorts from followed channels in Discover's Shorts row. */
         private const val FOLLOWED_SHORTS = 12
+
+        /** How many batches before the last one a new batch remembers, to show other videos first. */
+        private const val EARLIER_BATCHES = 2
 
         /** The site's Shorties are fetched again after this long (their picture links expire within a day). */
         private val SITE_SHORTS_FRESH: java.time.Duration = java.time.Duration.ofMinutes(30)

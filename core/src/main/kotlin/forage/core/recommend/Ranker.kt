@@ -5,6 +5,7 @@ import forage.core.embedding.Vectors
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.exp
+import kotlin.random.Random
 
 /** A candidate with everything ranking needs. */
 data class Candidate(
@@ -53,6 +54,14 @@ data class RankingConfig(
     val showShorts: Boolean = false,
     /** Picks each pinned topic gets at least, when it has enough candidates. */
     val perPinnedTopic: Int = 3,
+    /**
+     * Subtracted from a video the last batch showed (and not acted on), half that for the batch
+     * before, and so on: a new batch brings other videos to the top, while a much better match
+     * still comes back.
+     */
+    val repeatPenalty: Float = 0.1f,
+    /** Up to this much is added to each score at random (where the ranker is given a random), so close matches take turns. */
+    val scoreJitter: Float = 0.02f,
 )
 
 data class Pick(
@@ -77,11 +86,20 @@ class Ranker(private val config: RankingConfig = RankingConfig()) {
         /** Channels the user subscribes to. */
         followedChannels: Set<PlatformId> = emptySet(),
         now: Instant = Instant.now(),
+        /** Videos earlier batches showed, with how many batches ago (1: the last one). */
+        shownBefore: Map<PlatformId, Int> = emptyMap(),
+        /** For the scores' jitter; null ranks the same way every time. */
+        random: Random? = null,
     ): List<Pick> {
         val knownChannels = followedChannels + profile.videos.mapNotNull { it.channel }
         val scored = candidates
             .filter { config.showShorts || !it.isShort }
             .map { score(it, profile, clusters, knownChannels, now) }
+            .map { p ->
+                val repeat = shownBefore[p.candidate.id]?.takeIf { it >= 1 }?.let { ago -> config.repeatPenalty / (1 shl (ago - 1).coerceAtMost(10)) } ?: 0f
+                val jitter = random?.let { it.nextFloat() * config.scoreJitter } ?: 0f
+                if (repeat == 0f && jitter == 0f) p else p.copy(score = p.score - repeat + jitter)
+            }
 
         // Candidates nearest a muted topic are left out entirely.
             .filter { it.cluster?.preference != TopicPreference.MUTED }

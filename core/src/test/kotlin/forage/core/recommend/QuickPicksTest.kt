@@ -57,6 +57,18 @@ class QuickPicksTest {
     }
 
     @Test
+    fun `a new batch puts what the last one showed further down`() {
+        cache.put(details("a", related = listOf("rel1", "rel3")))
+        profiles.mark(main, listOf(id("a")), VideoState.LIKED)
+        // Both related to the like: rel1, listed first, leads...
+        assertEquals("rel1", QuickPicks(cache, library, profiles, now = { now }).run(main).first().video.id)
+        // ...unless the last batch showed it.
+        val next = QuickPicks(cache, library, profiles, now = { now }, shownBefore = mapOf(id("rel1") to 1)).run(main)
+        assertEquals("rel3", next.first().video.id)
+        assertTrue("rel1" in next.map { it.video.id })
+    }
+
+    @Test
     fun `with only a history, the latest of the channels watched most, three at most each`() {
         val watched = (1..6).map { WatchEvent(id("w$it"), "Watched $it", PlatformId("youtube", "UCfav"), "Fav", now.minusSeconds(it * 3600L)) }
         library.importTakeout(TakeoutData(ImportResult(watched, emptyMap()), emptyMap(), emptyList()))

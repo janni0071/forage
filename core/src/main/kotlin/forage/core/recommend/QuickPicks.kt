@@ -12,6 +12,7 @@ import forage.core.source.VideoStub
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.ln
+import kotlin.random.Random
 
 /**
  * Picks that need no recommendation model, for while it isn't there yet (a new user's first
@@ -30,6 +31,10 @@ class QuickPicks(
     private val now: () -> Instant = Instant::now,
     /** Only videos of these platforms are picked; null for all. */
     private val platforms: Set<String>? = null,
+    /** Videos earlier batches showed, with how many batches ago (1: the last), to show others first this time. */
+    private val shownBefore: Map<PlatformId, Int> = emptyMap(),
+    /** Shakes up close scores so a new batch isn't the last one again; null scores the same way every time. */
+    private val random: Random? = null,
 ) {
     private class Scored(val stub: VideoStub, var score: Double, var reason: String, var reasonScore: Double)
 
@@ -92,6 +97,13 @@ class QuickPicks(
         // Liked and watched channels lift their videos a little.
         for (s in found.values) s.stub.channel?.let { c -> affinity[c]?.let { s.score += 0.15 * ln(1 + it) } }
 
+        // Shown in a recent batch: further down this time (a third off for the last batch, less for those
+        // before), and close scores take turns.
+        for (s in found.values) {
+            shownBefore[s.stub.id]?.takeIf { it >= 1 }?.let { ago -> s.score *= 1 - REPEAT_FACTOR / (1 shl (ago - 1).coerceAtMost(10)) }
+            random?.let { s.score *= 1 + it.nextDouble() * JITTER }
+        }
+
         // At most three per channel, so a few channels don't fill the batch.
         val perChannel = HashMap<PlatformId?, Int>()
         val picks = found.values.sortedByDescending { it.score }.filter { s ->
@@ -112,5 +124,7 @@ class QuickPicks(
     companion object {
         /** What a quick pick's "found via" says, so a batch of them can be told from Discover's. */
         const val FOUND_VIA = "quick picks"
+        private const val REPEAT_FACTOR = 0.35
+        private const val JITTER = 0.15
     }
 }

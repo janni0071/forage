@@ -17,6 +17,7 @@ import forage.core.profile.VideoState
 import forage.core.source.ExtractorSource
 import java.time.Duration
 import java.time.Instant
+import forage.core.PlatformId
 import kotlin.random.Random
 
 /** Everything one Discover visit produced, for the UI to show. */
@@ -65,6 +66,8 @@ class Discover(
     private val catalogues: Map<String, VideoCatalogue> = emptyMap(),
     /** Only videos of these platforms are suggested (one chosen in the private vault); null for all. */
     private val platforms: Set<String>? = null,
+    /** Videos earlier batches showed, with how many batches ago (1: the last), to show others first this time. */
+    private val shownBefore: Map<PlatformId, Int> = emptyMap(),
 ) {
     /** The profile as topics, with the user's pins and mutes applied. Needs metadata for the profile's videos. */
     fun topics(profile: ProfileRef): List<Cluster> = taste(profile).clusters
@@ -158,7 +161,7 @@ class Discover(
                 durationSeconds = full?.durationSeconds ?: c.stub.durationSeconds,
             )
         }
-        val picks = Ranker(config).rank(taste, clusters, candidates, library.subscriptions().map { it.channel }.toSet(), now())
+        val picks = Ranker(config).rank(taste, clusters, candidates, library.subscriptions().map { it.channel }.toSet(), now(), shownBefore, Random(seed + 1))
 
         profiles.savePicks(
             profile,
