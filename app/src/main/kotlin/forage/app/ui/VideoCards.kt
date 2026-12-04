@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,14 +93,24 @@ fun SwipeToAct(right: VideoAction?, left: VideoAction?, modifier: Modifier = Mod
     if (right == null && left == null) return Row(modifier, content = content)
     val state = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
+    // The box reports a swipe again on every recomposition until the card is back, and the action
+    // itself recomposes it (saved, so "Unsave" next): without this one swipe saved and unsaved it
+    // over and over while the card crept back. One action per swipe, from the actions as they are now.
+    var acted by remember { mutableStateOf(false) }
+    val currentRight by rememberUpdatedState(right)
+    val currentLeft by rememberUpdatedState(left)
+    LaunchedEffect(state.currentValue) { if (state.currentValue == SwipeToDismissBoxValue.Settled) acted = false }
     SwipeToDismissBox(
         state = state,
         modifier = modifier,
         enableDismissFromStartToEnd = right != null,
         enableDismissFromEndToStart = left != null,
         onDismiss = { direction ->
-            (if (direction == SwipeToDismissBoxValue.StartToEnd) right else left)?.onClick?.invoke()
-            scope.launch { state.reset() }
+            if (!acted) {
+                acted = true
+                (if (direction == SwipeToDismissBoxValue.StartToEnd) currentRight else currentLeft)?.onClick?.invoke()
+                scope.launch { state.reset() }
+            }
         },
         backgroundContent = {
             val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
