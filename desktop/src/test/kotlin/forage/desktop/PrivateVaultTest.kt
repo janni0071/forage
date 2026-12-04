@@ -154,10 +154,9 @@ class PrivateVaultTest {
         // Background play is the vault's own choice, off until switched on; the lock screen never says what plays.
         assertEquals(false, vault.playsInBackground)
         assertEquals(null, vault.nowPlaying())
-        vault.settings.vaultBackgroundPlay = true
+        vault.changeBackgroundPlay(true)
         assertEquals(true, vault.playsInBackground)
-        assertEquals(false, model.playsInBackground && !model.settings.backgroundPlay)
-        vault.settings.vaultBackgroundPlay = false
+        assertEquals(true, model.settings.backgroundPlay)
         vault.welcomeTo(forage.app.WelcomeStep.VAULT_PLATFORMS)
         vault.back()
         assertEquals(forage.app.WelcomeStep.VAULT_LOOK, vault.welcome)
@@ -179,6 +178,8 @@ class PrivateVaultTest {
         unlock("quiet harbour lantern")
         val again = assertNotNull(model.privateModel, model.privateError)
         assertEquals(null, again.welcome)
+        // The vault's background play is kept inside it, through locking and unlocking.
+        assertEquals(true, again.playsInBackground)
         assertEquals(true, again.vaultYouTube)
         assertEquals("youtube", again.searchPlatform)
         assertEquals("pornhub", again.discoverPlatform)

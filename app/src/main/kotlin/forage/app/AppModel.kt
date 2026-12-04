@@ -1076,7 +1076,25 @@ class AppModel(
      * with controls in the notification and on the lock screen): the setting, the private vault's
      * own (off unless switched on there).
      */
-    val playsInBackground: Boolean get() = if (isPrivate) settings.vaultBackgroundPlay else settings.backgroundPlay
+    val playsInBackground: Boolean get() = if (isPrivate) vaultBackgroundPlay else settings.backgroundPlay
+
+    /**
+     * The private vault's own background play, kept inside the vault (its database: a vault's
+     * settings are a copy made at unlocking and saved nowhere, so a choice there was gone at the
+     * next unlock). Off unless switched on.
+     */
+    var vaultBackgroundPlay by mutableStateOf(false)
+        private set
+
+    /** Background play on or off: the vault's own choice in the vault, the device's elsewhere. */
+    fun changeBackgroundPlay(on: Boolean) {
+        if (isPrivate) {
+            library.setPreference(VAULT_BACKGROUND_PLAY, if (on) "on" else "off")
+            vaultBackgroundPlay = on
+        } else {
+            settings.backgroundPlay = on
+        }
+    }
 
     /**
      * What the phone's media controls show for the video playing here: in the private vault only
@@ -1657,6 +1675,7 @@ class AppModel(
             loadVaultYouTube()
             describeCatalogue()
             blockAds = library.preference(BLOCK_ADS) != "off"
+            vaultBackgroundPlay = library.preference(VAULT_BACKGROUND_PLAY) == "on"
             AdBlocking.enabled = blockAds
         }
     }
@@ -3271,6 +3290,7 @@ class AppModel(
         private const val SEARCH_PLATFORM = "search.platform"
         private const val DISCOVER_PLATFORM = "discover.platform"
         private const val BLOCK_ADS = "player.blockAds"
+        private const val VAULT_BACKGROUND_PLAY = "player.background"
         private const val GUIDE_HIDDEN = "home.guideHidden"
         /** How many related videos a page shows where Forage finds them itself. */
         private const val RELATED_COUNT = 20

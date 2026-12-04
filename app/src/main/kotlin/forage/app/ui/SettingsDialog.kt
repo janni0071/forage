@@ -264,7 +264,7 @@ private fun PlaybackPage(model: AppModel) {
                     checked = background,
                 ) {
                     background = it
-                    if (model.isPrivate) model.settings.vaultBackgroundPlay = it else model.settings.backgroundPlay = it
+                    model.changeBackgroundPlay(it)
                 }
             }
         }
