@@ -185,6 +185,8 @@ tasks.register("packageReleaseDebFile") {
     val version = project.version.toString()
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     val out = layout.buildDirectory.file("release/${debName}_${version}_amd64.deb")
+    // Made again whenever packageDeb's package changes (without inputs, an existing file counted as up to date).
+    inputs.dir(debDir)
     outputs.file(out)
     doLast {
         val deb = debDir.get().asFile.listFiles { f -> f.name.startsWith("${debName}_") && f.name.endsWith(".deb") }.orEmpty().single()
