@@ -6,6 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -286,10 +289,17 @@ private fun PickCard(model: AppModel, view: PickView) {
     val zoom by animateFloatAsState(if (hovered && !rejected) 1.05f else 1f)
     // On a phone, touching and holding the thumbnail plays its preview.
     var holding by remember { mutableStateOf(false) }
+    // In a window, the buttons sit on the thumbnail, shown while the mouse is over the card.
+    val compact = LocalCompact.current
+    val cardHover = remember { MutableInteractionSource() }
+    val cardHovered by cardHover.collectIsHoveredAsState()
+    val liked = Feedback.LIKE in view.feedback
+    val saved = Feedback.SAVED in view.feedback
 
     // Anywhere on the card opens the video; its buttons do their own thing.
     Column(
         Modifier.alpha(if (rejected) 0.45f else 1f).clip(RoundedCornerShape(14.dp))
+            .hoverable(cardHover)
             .clickable { model.showPick(pick) }.pointerHoverIcon(PointerIcon.Hand),
     ) {
         // The thumbnail: click to watch; zooms gently under the mouse.
@@ -309,8 +319,19 @@ private fun PickCard(model: AppModel, view: PickView) {
             }
             Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (pick.exploration) Badge("Exploration", background = MaterialTheme.colorScheme.tertiary, content = MaterialTheme.colorScheme.onTertiary)
-                if (Feedback.SAVED in view.feedback) Badge("Saved", background = Accent.pastelPink, content = Accent.onAccent)
-                if (Feedback.LIKE in view.feedback) Badge("Liked", background = Accent.pastelPink, content = Accent.onAccent)
+                // On a phone the buttons below say so; in a window those on the thumbnail do.
+                if (compact && saved) Badge("Saved", background = Accent.pastelPink, content = Accent.onAccent)
+                if (compact && liked) Badge("Liked", background = Accent.pastelPink, content = Accent.onAccent)
+            }
+            if (!compact) {
+                // Like YouTube's: on the thumbnail while the mouse is over the card; one that's on stays, filled.
+                Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ThumbAction(Icons.Outlined.ThumbUp, if (liked) "Liked; click to undo" else "Like", liked, cardHovered) { model.feedback(view, Feedback.LIKE) }
+                    ThumbAction(Icons.Outlined.Block, if (rejected) "Not interested; click to undo" else "Not interested", rejected, cardHovered) { model.feedback(view, Feedback.NOT_INTERESTED) }
+                    ThumbAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, if (saved) "Saved for later; click to remove" else "Save for later", saved, cardHovered) {
+                        model.feedback(view, Feedback.SAVED)
+                    }
+                }
             }
         }
 
@@ -356,23 +377,12 @@ private fun PickCard(model: AppModel, view: PickView) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        val saved = Feedback.SAVED in view.feedback
-        if (LocalCompact.current) {
+        if (compact) {
             // On a phone: across the card's width, each a broad target for a thumb, taller to tap than it looks.
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TapAction(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback, Modifier.weight(1f)) { model.feedback(view, Feedback.LIKE) }
                 TapAction(Icons.Outlined.Block, "Not interested", rejected, Modifier.weight(1.5f)) { model.feedback(view, Feedback.NOT_INTERESTED) }
                 TapAction(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved, Modifier.weight(0.8f)) { model.feedback(view, Feedback.SAVED) }
-            }
-        } else {
-            // Wraps to a second line on narrow cards rather than squeezing a button.
-            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Action(Icons.Outlined.ThumbUp, "Like", Feedback.LIKE in view.feedback) { model.feedback(view, Feedback.LIKE) }
-                Action(Icons.Outlined.Block, "Not interested", rejected) { model.feedback(view, Feedback.NOT_INTERESTED) }
-                // A bookmark alone reads as "save" and keeps the three on one line.
-                Tooltip(tooltip = { Hint(if (saved) "Saved for later; click to remove" else "Save for later") }, delayMillis = 300) {
-                    Action(if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, saved) { model.feedback(view, Feedback.SAVED) }
-                }
             }
         }
     }
@@ -422,6 +432,29 @@ private fun Action(icon: ImageVector, label: String?, active: Boolean, onClick: 
         if (label != null) {
             Spacer(Modifier.width(5.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/**
+ * A round button on a card's thumbnail (in a window): dark and see-through, shown while [visible]
+ * (the mouse is over the card); one that's [active] stays, filled with the accent. Named on hover.
+ */
+@Composable
+private fun ThumbAction(icon: ImageVector, label: String, active: Boolean, visible: Boolean, onClick: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(visible || active, enter = fadeIn(), exit = fadeOut()) {
+        Tooltip(tooltip = { Hint(label) }, delayMillis = 300) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (active) Accent.pastelPink else Color.Black.copy(alpha = 0.62f))
+                    .clickable(onClick = onClick)
+                    .pointerHoverIcon(PointerIcon.Hand),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = label, tint = if (active) Accent.onAccent else Color.White, modifier = Modifier.size(19.dp))
+            }
         }
     }
 }
