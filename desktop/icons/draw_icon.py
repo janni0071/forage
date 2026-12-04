@@ -1,10 +1,15 @@
 """Draws Forage's app icon: a leaf with a play button cut out of it (foraging, for videos), dark
 plum on a pastel pink-to-lavender rounded square.
 
-    python3 draw_icon.py ICON.png [ANDROID_FOREGROUND.xml]
+    python3 draw_icon.py ICON.png [ANDROID_FOREGROUND.xml [MARK.kt]]
 
 The same outline becomes the Android launcher icon's foreground, as a vector within the adaptive
-icon's safe zone (its background is the gradient, in ic_launcher_background.xml).
+icon's safe zone (its background is the gradient, in ic_launcher_background.xml), and the mark on
+Forage's own screens (ForageMark.kt). From the repository's root:
+
+    python3 desktop/icons/draw_icon.py desktop/icons/forage.png \
+        android/src/main/res/drawable/ic_launcher_foreground.xml app/src/main/kotlin/forage/app/ui/ForageMark.kt
+    cp desktop/icons/forage.png desktop/src/main/resources/forage.png
 """
 import math
 import sys
@@ -50,10 +55,21 @@ def stem(length=120, width=34, n=24):
     return rotate(left + right[::-1], *CENTER, ANGLE)
 
 
+def centroid(points):
+    """The centre of mass of a polygon's area."""
+    area = cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        c = x0 * y1 - x1 * y0
+        area += c
+        cx += (x0 + x1) * c
+        cy += (y0 + y1) * c
+    return cx / (3 * area), cy / (3 * area)
+
+
 def play(r=142, rounding=0.2, n=10):
     """A play button with rounded corners, turning the other way from the leaf (so it's a hole),
-    shifted a little right of the leaf's middle, where a play button looks centred."""
-    cx, cy = CENTER[0] + 22, CENTER[1] - 4
+    its centre of mass on the leaf's, so it sits in the middle of it."""
+    cx, cy = centroid(leaf())
     corners = [(cx - r * 0.5, cy - r * 0.866), (cx + r, cy), (cx - r * 0.5, cy + r * 0.866)]
     out = []
     for i in range(3):
@@ -125,7 +141,47 @@ def draw_vector(path):
         )
 
 
+def path_data(size, margin=0.0):
+    """The outline as SVG path data in a [size] square, centred, [margin] of it left free on each side."""
+    parts = [leaf(), stem(), play()]
+    xs = [x for p in parts for x, _ in p]
+    ys = [y for p in parts for _, y in p]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    scale = size * (1 - 2 * margin) / max(max(xs) - min(xs), max(ys) - min(ys))
+    def sub(points):
+        return "M" + " L".join(f"{size / 2 + (x - cx) * scale:.2f},{size / 2 + (y - cy) * scale:.2f}" for x, y in points) + " Z"
+    return " ".join(sub(p) for p in parts)
+
+
+def draw_kotlin(path):
+    """The mark for Forage's own screens (the sidebar), as a Compose vector in a 24 dp square."""
+    with open(path, "w") as f:
+        f.write(
+            "package forage.app.ui\n\n"
+            "import androidx.compose.ui.graphics.Color\n"
+            "import androidx.compose.ui.graphics.PathFillType\n"
+            "import androidx.compose.ui.graphics.SolidColor\n"
+            "import androidx.compose.ui.graphics.vector.ImageVector\n"
+            "import androidx.compose.ui.graphics.vector.addPathNodes\n"
+            "import androidx.compose.ui.unit.dp\n\n"
+            "/**\n"
+            " * Forage's logo mark, the leaf with a play button cut out, as an icon for its own screens: tinted\n"
+            " * like any icon, so it takes each look's colours. Written by desktop/icons/draw_icon.py, which\n"
+            " * draws the app icons from the same outline; change it there.\n"
+            " */\n"
+            "val ForageMark: ImageVector by lazy {\n"
+            '    ImageVector.Builder("ForageMark", 24.dp, 24.dp, 24f, 24f).addPath(\n'
+            f'        pathData = addPathNodes("{path_data(24)}"),\n'
+            "        pathFillType = PathFillType.NonZero,\n"
+            "        fill = SolidColor(Color.Black),\n"
+            "    ).build()\n"
+            "}\n"
+        )
+
+
 if __name__ == "__main__":
     draw_png(sys.argv[1])
     if len(sys.argv) > 2:
         draw_vector(sys.argv[2])
+    if len(sys.argv) > 3:
+        draw_kotlin(sys.argv[3])
