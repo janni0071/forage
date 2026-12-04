@@ -1073,15 +1073,18 @@ class AppModel(
 
     /**
      * Whether a video playing in Forage's own player plays on with Forage out of sight (its sound,
-     * with controls in the notification and on the lock screen): the setting, never in the private
-     * vault (its titles would show on the lock screen).
+     * with controls in the notification and on the lock screen): the setting, the private vault's
+     * own (off unless switched on there).
      */
-    val playsInBackground: Boolean get() = !isPrivate && settings.backgroundPlay
+    val playsInBackground: Boolean get() = if (isPrivate) settings.vaultBackgroundPlay else settings.backgroundPlay
 
-    /** What the phone's media controls show for the video playing here; none in the private vault. */
+    /**
+     * What the phone's media controls show for the video playing here: in the private vault only
+     * that it's the vault, never what (the lock screen shows it to anyone).
+     */
     fun nowPlaying(): NowPlaying? {
-        if (isPrivate) return null
         val page = videoStack.lastOrNull { it.playing } ?: return null
+        if (isPrivate) return NowPlaying("Private vault", "Forage", null)
         return NowPlaying(page.shownTitle, page.shownChannelName, source.thumbnailUrl(page.id, large = true))
     }
 

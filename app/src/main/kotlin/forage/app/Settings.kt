@@ -28,6 +28,11 @@ class Settings(private val file: File?, copyOf: Settings? = null) {
         get() = properties.getProperty("player.background", "true").toBoolean()
         set(value) = set("player.background", value.toString())
 
+    /** In the private vault (its own settings): background play, off unless switched on. */
+    var vaultBackgroundPlay: Boolean
+        get() = properties.getProperty("player.background.vault", "false").toBoolean()
+        set(value) = set("player.background.vault", value.toString())
+
     /** The tip about swiping videos in a phone's lists was shown. */
     var swipeTipShown: Boolean
         get() = properties.getProperty("tips.swipe", "false").toBoolean()

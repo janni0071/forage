@@ -249,15 +249,23 @@ private fun PlaybackPage(model: AppModel) {
             }
             MpvSetupCard(model)
             // On a phone, Forage's own player can go on with Forage out of sight; never in the private vault.
-            if (model.platform.isMobile && Player.IN_APP in model.platform.players && !model.isPrivate && model.player == Player.IN_APP) {
-                var background by remember { mutableStateOf(model.settings.backgroundPlay) }
+            if (model.platform.isMobile && Player.IN_APP in model.platform.players && model.player == Player.IN_APP) {
+                var background by remember { mutableStateOf(model.playsInBackground) }
                 Spacer(Modifier.height(16.dp))
                 SwitchRow(
                     title = "Keep playing in the background",
-                    text = "Leaving Forage or turning the screen off, the video's sound carries on, with play, pause and seek in the " +
-                        "notification and on the lock screen; the picture comes back when you return. Not in the private vault.",
+                    text = if (model.isPrivate) {
+                        "Leaving Forage or turning the screen off, the video's sound carries on. The notification and the lock screen " +
+                            "only say \"Private vault\", never what's playing. Off unless switched on, for this vault only."
+                    } else {
+                        "Leaving Forage or turning the screen off, the video's sound carries on, with play, pause and seek in the " +
+                            "notification and on the lock screen; the picture comes back when you return."
+                    },
                     checked = background,
-                ) { background = it; model.settings.backgroundPlay = it }
+                ) {
+                    background = it
+                    if (model.isPrivate) model.settings.vaultBackgroundPlay = it else model.settings.backgroundPlay = it
+                }
             }
         }
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
