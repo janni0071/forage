@@ -1,0 +1,107 @@
+package forage.desktop
+
+import forage.app.AppModel
+import forage.app.Models
+import forage.app.Platform
+import forage.app.Player
+import forage.core.PlatformId
+import forage.core.source.Capability
+import forage.core.source.ExtractorSource
+import forage.core.source.Playback
+import forage.core.source.SourceException
+import forage.core.source.VideoDetails
+import forage.core.source.VideoStub
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Lists without Play buttons: removals wait for Undo, and on a phone opening a video plays it. */
+class ListActionsTest {
+    private val dir = Files.createTempDirectory("list-actions").toFile()
+    private val offline = object : ExtractorSource {
+        override val platform = "youtube"
+        override val capabilities = setOf(Capability.SEARCH)
+        override fun video(id: PlatformId): VideoDetails = throw SourceException.NotAvailable("offline")
+        override fun search(query: String): List<VideoStub> = emptyList()
+        override fun watchUrl(id: PlatformId) = ""
+        override fun playback(id: PlatformId) = Playback(embedUrl = "https://example.invalid/$id")
+    }
+    private val models = ArrayList<AppModel>()
+
+    private fun model(platform: Platform = DesktopPlatform): AppModel =
+        AppModel(dir, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, DesktopStorage.plain(dir), Models(dir, platform), platform) { offline }
+            .also { models += it; runBlocking { it.reload() } }
+
+    @AfterTest
+    fun cleanUp() {
+        models.forEach { it.close() }
+        dir.deleteRecursively()
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < until) { "Waited 10 s in vain" }
+            Thread.sleep(20)
+        }
+    }
+
+    @Test
+    fun `a removal hides the video at once, and is done only if not undone`() {
+        val m = model()
+        val a = PlatformId.youtube("aaaaaaaaaa1")
+        var done = 0
+        m.removeWithUndo(a, "Removed from the queue") { done++ }
+        assertTrue(m.removing(a))
+        assertEquals("Removed from the queue", m.pendingRemoval?.text)
+        m.undoRemoval()
+        assertFalse(m.removing(a))
+        assertNull(m.pendingRemoval)
+        // A second removal does the one before it at once.
+        val b = PlatformId.youtube("bbbbbbbbbb1")
+        m.removeWithUndo(a, "Removed") { done++ }
+        m.removeWithUndo(b, "Removed") { done += 10 }
+        assertEquals(1, done)
+        assertTrue(m.removing(b))
+        // Left alone, it's done after a few seconds.
+        waitFor { m.pendingRemoval == null }
+        assertEquals(11, done)
+    }
+
+    @Test
+    fun `on a computer opening a video only opens its page`() {
+        val m = model()
+        val id = PlatformId.youtube("cccccccccc1")
+        assertFalse(m.playsOnOpen)
+        m.showVideo(id, "A video")
+        assertFalse(m.videoPage!!.playing)
+    }
+
+    @Test
+    fun `on a phone opening a video plays it, and it counts as watched only after a few seconds`() {
+        val phone = object : Platform by DesktopPlatform {
+            override val isMobile = true
+            override val players = listOf(Player.IN_APP)
+        }
+        val m = model(phone)
+        m.choosePlayer(Player.IN_APP)
+        assertTrue(m.playsOnOpen)
+        val id = PlatformId.youtube("dddddddddd1")
+        m.showVideo(id, "A video")
+        assertTrue(m.videoPage!!.playing)
+        // An accidental tap: no history.
+        m.notePosition(id, 2, 600)
+        Thread.sleep(200)
+        assertFalse(id in m.library.watchedIds())
+        // Played a few seconds: it counts.
+        m.notePosition(id, 6, 600)
+        waitFor { id in m.library.watchedIds() }
+    }
+}
