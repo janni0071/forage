@@ -45,7 +45,8 @@ import forage.core.source.Playback
 /**
  * A web view that can be kept believing its window is in sight: the web view pauses a page's
  * video as soon as its window is hidden (Forage in the background, the screen locked), which
- * background play mustn't let happen. Only while [keepVisible]; otherwise as any web view.
+ * background play mustn't let happen. [keepVisible] whenever background play is on (Forage then
+ * pauses the video itself when it shouldn't play on); otherwise as any web view.
  */
 class KeptWebView(context: android.content.Context) : WebView(context) {
     var keepVisible = false
@@ -256,7 +257,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         exoPlays = playback
         // Android's media session: its controls in the notification and on the lock screen, and
         // what keeps it playing with Forage out of sight. Not in the private vault.
-        if (playsInBackground()) PlaybackService.show(activity, player)
+        if (playsInBackground()) PlaybackService.show(activity, titled(player))
         startTicking()
         return player
     }
@@ -308,6 +309,9 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     @Composable
     private fun Embedded(playback: Playback, fullscreen: Boolean, modifier: Modifier) {
         val view = embeddedPage(playback)
+        // Kept "in sight" all along where it may play on: the window can be hidden a moment before
+        // Forage hears it's going out of sight, and the web view would pause the video right then.
+        view.keepVisible = playsInBackground()
         Box(modifier) {
             AndroidView({ FrameLayout(it).apply { setBackgroundColor(Color.BLACK) } }, Modifier.fillMaxSize(), update = { it.holdOnly(view) }, onRelease = { it.removeAllViews() })
             embedState?.let { state ->
@@ -360,7 +364,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun embeddedPage(playback: Playback): WebView {
+    private fun embeddedPage(playback: Playback): KeptWebView {
         web?.let { if (webPlays == playback) return it }
         releaseEmbedded()
         val url = playback.embedUrl!!
@@ -501,7 +505,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     fun pause() {
         val player = exo
         if (player != null && player.isPlaying && playsInBackground()) {
-            PlaybackService.show(activity, player)
+            PlaybackService.show(activity, titled(player))
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
         } else {
             player?.pause()
@@ -511,10 +515,11 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         if (page != null && embedState?.paused == false && playsInBackground()) {
             // The embedded page plays on (not paused, its timers running, its window still "in
             // sight" to it), presented as the session.
-            page.keepVisible = true
             PlaybackService.show(activity, embeddedSession(page))
-        } else {
-            page?.onPause()
+        } else if (page != null) {
+            // Not playing on: paused here, as the web view no longer does it by itself when kept in sight.
+            page.evaluateJavascript(PAUSE, null)
+            page.onPause()
         }
     }
 
@@ -532,7 +537,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
 
     /** Back in sight: the picture comes back, where it played on; an embedded page's session ends. */
     fun resume() {
-        web?.keepVisible = false
+        web?.let { it.keepVisible = playsInBackground() }
         web?.onResume()
         exo?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build() }
         endEmbeddedSession()
@@ -542,7 +547,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         val player = embeddedPlayer ?: return
         embeddedPlayer = null
         // Back to the stream's session if there's one playing; none otherwise.
-        PlaybackService.show(activity, exo?.takeIf { playsInBackground() })
+        PlaybackService.show(activity, exo?.takeIf { playsInBackground() }?.let(::titled))
         player.release()
     }
 
@@ -553,10 +558,31 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         releaseEmbedded()
     }
 
+    /**
+     * [player] as the media session shows it: with the video's title, creator and picture said
+     * outright (the notification showed none from the stream's own media item), the same wrapper
+     * for the same player.
+     */
+    private fun titled(player: ExoPlayer): Player {
+        sessionPlayer?.takeIf { it.wrappedPlayer === player }?.let { return it }
+        return object : androidx.media3.common.ForwardingPlayer(player) {
+            override fun getMediaMetadata(): androidx.media3.common.MediaMetadata {
+                val about = nowPlaying() ?: return super.getMediaMetadata()
+                return super.getMediaMetadata().buildUpon()
+                    .setTitle(about.title).setDisplayTitle(about.title).setArtist(about.creator)
+                    .apply { about.artwork?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                    .build()
+            }
+        }.also { sessionPlayer = it }
+    }
+
+    private var sessionPlayer: androidx.media3.common.ForwardingPlayer? = null
+
     private fun releaseStream() {
         reportStream()
         // Off the media session first: nothing to show in the notification any more.
         if (exo != null) PlaybackService.show(activity, null)
+        sessionPlayer = null
         exo?.release()
         exo = null
         exoPlays = null
@@ -689,6 +715,11 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
                 Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
                 document.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
             } catch (e) {}
+        })()"""
+
+        const val PAUSE = """(function () {
+            var video = document.querySelector('video');
+            if (video && !video.paused) video.pause();
         })()"""
 
         const val PLAY_PAUSE = """(function () {
