@@ -54,6 +54,8 @@ fun dataDir(args: Array<String>): File {
 }
 
 fun main(args: Array<String>) {
+    // Before any window: the taskbar knows the window by this name.
+    nameWindowClass()
     val dir = dataDir(args)
     MpvSetup.toolsDir = File(dir, "tools")
     MpvSetup.updateInBackground()

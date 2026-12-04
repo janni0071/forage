@@ -50,6 +50,8 @@ compose.desktop {
         mainClass = "forage.desktop.MainKt"
         // The language detector's models need more than the JVM's default heap, and so does importing a catalogue.
         jvmArgs += listOf("-Xmx3g")
+        // Lets Forage name its window after its menu entry, so the taskbar shows its icon and name (WindowClass.kt).
+        jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
         buildTypes.release.proguard {
             configurationFiles.from(project.file("rules.pro"))
             obfuscate.set(false)
@@ -60,7 +62,7 @@ compose.desktop {
             // The name people see; Debian's package name below must be lowercase.
             packageName = "Forage"
             packageVersion = project.version.toString()
-            description = "Local-first video recommendations you control"
+            description = "Your account-free home for YouTube"
             vendor = "Forage"
             licenseFile.set(rootProject.file("LICENSE"))
             // From suggestRuntimeModules, plus what HTTPS and the database driver need at run time.
@@ -190,6 +192,11 @@ tasks.register("packageReleaseDebFile") {
         providers.exec { commandLine("dpkg-deb", "-R", deb.path, work.path) }.result.get()
         val control = work.resolve("DEBIAN/control")
         control.writeText(control.readText().trimEnd() + "\nConflicts: $other\nReplaces: $other\n")
+        // The menu entry names the window it belongs to (the name WindowClass.kt gives it), so the
+        // taskbar shows Forage's icon and name rather than Java's.
+        val entry = work.resolve("opt/$debName/lib/$debName-Forage.desktop")
+        check(entry.isFile) { "No menu entry at $entry" }
+        entry.writeText(entry.readText().trimEnd().lines().filterNot { it.startsWith("StartupWMClass=") }.joinToString("\n") + "\nStartupWMClass=$debName-Forage\n")
         out.get().asFile.parentFile.mkdirs()
         providers.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, out.get().asFile.path) }.result.get()
     }
