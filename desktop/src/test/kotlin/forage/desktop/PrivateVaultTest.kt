@@ -151,6 +151,9 @@ class PrivateVaultTest {
         val vault = assertNotNull(model.privateModel, model.privateError)
         // Created just now: its own welcome, from its first step.
         assertEquals(forage.app.WelcomeStep.VAULT_HELLO, vault.welcome)
+        // Nothing of the vault plays on in the background, nor shows on the lock screen.
+        assertEquals(false, vault.playsInBackground)
+        assertEquals(null, vault.nowPlaying())
         vault.welcomeTo(forage.app.WelcomeStep.VAULT_PLATFORMS)
         vault.back()
         assertEquals(forage.app.WelcomeStep.VAULT_LOOK, vault.welcome)

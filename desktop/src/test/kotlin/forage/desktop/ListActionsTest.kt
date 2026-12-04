@@ -104,4 +104,22 @@ class ListActionsTest {
         m.notePosition(id, 6, 600)
         waitFor { id in m.library.watchedIds() }
     }
+
+    @Test
+    fun `a video playing on a phone plays on in the background unless switched off, and says what it is`() {
+        val phone = object : Platform by DesktopPlatform {
+            override val isMobile = true
+            override val players = listOf(Player.IN_APP)
+        }
+        val m = model(phone)
+        m.choosePlayer(Player.IN_APP)
+        assertTrue(m.playsInBackground)
+        assertNull(m.nowPlaying())
+        val id = PlatformId.youtube("eeeeeeeeee1")
+        m.showVideo(id, "A video", channelName = "A Channel")
+        assertEquals("A video", m.nowPlaying()?.title)
+        assertEquals("A Channel", m.nowPlaying()?.creator)
+        m.settings.backgroundPlay = false
+        assertFalse(m.playsInBackground)
+    }
 }

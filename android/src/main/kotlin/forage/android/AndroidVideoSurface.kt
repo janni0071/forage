@@ -89,6 +89,15 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         }
     }
 
+    /**
+     * Whether a stream plays on with Forage out of sight (background play): asked as it goes out of
+     * sight. Never in the private vault; set by the activity, from the setting.
+     */
+    var playsInBackground: () -> Boolean = { false }
+
+    /** What the phone's media controls show for the video playing (title, creator, picture); null shows none. */
+    var nowPlaying: () -> forage.app.NowPlaying? = { null }
+
     private var shownBy = 0
     private val main = Handler(Looper.getMainLooper())
     private val letGo = Runnable { if (shownBy == 0) release() }
@@ -179,13 +188,26 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
                 .setMimeType(it.mimeType).setLanguage(it.language).setLabel(it.label).build()
         }
-        val video = if (subtitles.isEmpty()) streams.createMediaSource(MediaItem.fromUri(playback.videoUrl!!))
-        else androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http)
-            .createMediaSource(MediaItem.Builder().setUri(playback.videoUrl!!).setSubtitleConfigurations(subtitles).build())
+        // The title, creator and picture the notification and lock screen show while it plays in the background.
+        val about = nowPlaying()
+        val item = MediaItem.Builder().setUri(playback.videoUrl!!).apply {
+            if (about != null) {
+                setMediaMetadata(
+                    androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(about.title).setArtist(about.creator)
+                        .apply { about.artwork?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                        .build()
+                )
+            }
+        }
+        val video = if (subtitles.isEmpty()) streams.createMediaSource(item.build())
+        else androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http).createMediaSource(item.setSubtitleConfigurations(subtitles).build())
         val source = playback.audioUrl?.let { MergingMediaSource(video, streams.createMediaSource(MediaItem.fromUri(it))) } ?: video
         val player = ExoPlayer.Builder(activity).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             setHandleAudioBecomingNoisy(true)
+            // Keeps the phone awake enough to go on loading while it plays with the screen off.
+            setWakeMode(C.WAKE_MODE_NETWORK)
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     problem("The stream didn't play (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})")
@@ -216,6 +238,9 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         }
         exo = player
         exoPlays = playback
+        // Android's media session: its controls in the notification and on the lock screen, and
+        // what keeps it playing with Forage out of sight. Not in the private vault.
+        if (playsInBackground()) PlaybackService.show(activity, player)
         startTicking()
         return player
     }
@@ -441,14 +466,27 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     }
 
     /** Forage went to the background: the video waits, and where it is is noted. */
+    /**
+     * Forage out of sight (another app, the screen off): an embedded page pauses, and so does a
+     * stream, unless it plays on in the background ([playsInBackground]), its sound only: the
+     * picture isn't fetched meanwhile, which saves data and battery.
+     */
     fun pause() {
-        exo?.pause()
+        val player = exo
+        if (player != null && player.isPlaying && playsInBackground()) {
+            PlaybackService.show(activity, player)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        } else {
+            player?.pause()
+        }
         reportEmbedded()
         web?.onPause()
     }
 
+    /** Back in sight: the picture comes back, where it played on. */
     fun resume() {
         web?.onResume()
+        exo?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build() }
     }
 
     override fun release() {
@@ -460,6 +498,8 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
 
     private fun releaseStream() {
         reportStream()
+        // Off the media session first: nothing to show in the notification any more.
+        if (exo != null) PlaybackService.show(activity, null)
         exo?.release()
         exo = null
         exoPlays = null

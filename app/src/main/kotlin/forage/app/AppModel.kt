@@ -153,6 +153,9 @@ data class PickView(val pick: StoredPick, val feedback: Set<Feedback>, val isSho
  * A video on its own page. What the screen it was opened from knew about it shows at once; the
  * details (description, tags, related videos) follow from the cache or the platform.
  */
+/** A video as the phone's media controls show it: its title, who made it, and its picture. */
+data class NowPlaying(val title: String?, val creator: String?, val artwork: String?)
+
 data class VideoPage(
     val id: PlatformId,
     val title: String? = null,
@@ -1066,6 +1069,20 @@ class AppModel(
             VideoPage(id, title, channel, channelName, durationSeconds, uploadedAt, loading = true, aspect = shapes[id])
         launchQuiet { loadPage(id, fetch = true) }
         if (play) startOnOpen(id)
+    }
+
+    /**
+     * Whether a video playing in Forage's own player plays on with Forage out of sight (its sound,
+     * with controls in the notification and on the lock screen): the setting, never in the private
+     * vault (its titles would show on the lock screen).
+     */
+    val playsInBackground: Boolean get() = !isPrivate && settings.backgroundPlay
+
+    /** What the phone's media controls show for the video playing here; none in the private vault. */
+    fun nowPlaying(): NowPlaying? {
+        if (isPrivate) return null
+        val page = videoStack.lastOrNull { it.playing } ?: return null
+        return NowPlaying(page.shownTitle, page.shownChannelName, source.thumbnailUrl(page.id, large = true))
     }
 
     /**

@@ -107,7 +107,13 @@ class MainActivity : ComponentActivity() {
     }.getOrNull()
 
     /** Forage's own player, kept by the activity so the page and full screen share it. */
-    private val videos by lazy { AndroidVideoSurface(this) }
+    private val videos by lazy {
+        AndroidVideoSurface(this).apply {
+            // The model on screen: the private vault's while it's unlocked, which never plays in the background.
+            playsInBackground = { app.model?.let { it.privateModel ?: it }?.playsInBackground == true }
+            nowPlaying = { app.model?.let { it.privateModel ?: it }?.nowPlaying() }
+        }
+    }
 
     override fun onDestroy() {
         if (isFinishing) {

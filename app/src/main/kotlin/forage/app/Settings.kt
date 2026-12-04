@@ -23,6 +23,11 @@ class Settings(private val file: File?, copyOf: Settings? = null) {
         get() = properties.getProperty("discover.search", "true").toBoolean()
         set(value) = set("discover.search", value.toString())
 
+    /** On a phone, a video in Forage's own player plays on (its sound) with Forage out of sight. On unless switched off. */
+    var backgroundPlay: Boolean
+        get() = properties.getProperty("player.background", "true").toBoolean()
+        set(value) = set("player.background", value.toString())
+
     /** The tip about swiping videos in a phone's lists was shown. */
     var swipeTipShown: Boolean
         get() = properties.getProperty("tips.swipe", "false").toBoolean()

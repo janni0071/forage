@@ -248,6 +248,17 @@ private fun PlaybackPage(model: AppModel) {
                 Hint("FreeTube plays YouTube only: ${site.name} videos open in the browser. mpv plays both, without the website.")
             }
             MpvSetupCard(model)
+            // On a phone, Forage's own player can go on with Forage out of sight; never in the private vault.
+            if (model.platform.isMobile && Player.IN_APP in model.platform.players && !model.isPrivate && model.player == Player.IN_APP) {
+                var background by remember { mutableStateOf(model.settings.backgroundPlay) }
+                Spacer(Modifier.height(16.dp))
+                SwitchRow(
+                    title = "Keep playing in the background",
+                    text = "Leaving Forage or turning the screen off, the video's sound carries on, with play, pause and seek in the " +
+                        "notification and on the lock screen; the picture comes back when you return. Not in the private vault.",
+                    checked = background,
+                ) { background = it; model.settings.backgroundPlay = it }
+            }
         }
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
