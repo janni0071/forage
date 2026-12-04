@@ -63,6 +63,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.LaunchedEffect
@@ -477,9 +479,11 @@ private fun SettingsItem(model: AppModel) {
 @Composable
 private fun StatusToast(model: AppModel, modifier: Modifier) {
     val job = model.job
+    // A video just taken off a list, with Undo for a few seconds.
+    val removal = model.pendingRemoval
     val text = job?.let { j ->
         listOfNotNull(j.label, j.total?.let { "${j.done} of $it" }, j.detail.takeIf { it.isNotBlank() }).joinToString(" · ")
-    } ?: model.message
+    } ?: removal?.text ?: model.message
     val background = model.background
     // Messages close themselves after a while: longer ones, and problems, stay a little longer.
     val message = model.message
@@ -520,7 +524,11 @@ private fun StatusToast(model: AppModel, modifier: Modifier) {
                 if (background != null && text != null) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.inversePrimary)
                 }
-                if (job == null && text != null) {
+                if (job == null && removal != null) {
+                    TextButton(onClick = model::undoRemoval, colors = ButtonDefaults.textButtonColors(contentColor = c.inversePrimary)) {
+                        Text("Undo", fontWeight = FontWeight.SemiBold)
+                    }
+                } else if (job == null && text != null) {
                     IconButton(onClick = { model.message = null }) {
                         Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = c.inverseOnSurface, modifier = Modifier.size(18.dp))
                     }

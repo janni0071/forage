@@ -32,6 +32,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import forage.core.source.VideoStub
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -321,6 +324,8 @@ private fun ReorderList(model: AppModel, items: List<LaterItem>) {
 private fun UpNext(model: AppModel, item: LaterItem, actions: QueueActions) {
     val c = MaterialTheme.colorScheme
     if (LocalCompact.current) return UpNextCompact(model, item, actions)
+    // Gone at once while its removal waits for Undo.
+    if (model.removing(item.id)) return
     // Side by side only where the text keeps a good width beside the big thumbnail; stacked otherwise.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     if (maxWidth < 900.dp) return@BoxWithConstraints UpNextCompact(model, item, actions)
@@ -336,7 +341,7 @@ private fun UpNext(model: AppModel, item: LaterItem, actions: QueueActions) {
             .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BigThumbnail(model, item, width = 440.dp, playIcon = 56.dp)
+        BigThumbnail(model, item, width = 440.dp)
         Column(Modifier.weight(1f).padding(start = 28.dp, end = 8.dp)) {
             Text("UP NEXT", style = MaterialTheme.typography.labelLarge, color = c.primary, fontWeight = FontWeight.Bold)
             Text(
@@ -378,64 +383,13 @@ private fun UpNext(model: AppModel, item: LaterItem, actions: QueueActions) {
     }
 }
 
-/** Up next on a phone: the thumbnail across the width, the title and the buttons below it. */
+/** Up next on a phone: the first card of the queue, marked so. */
 @Composable
-private fun UpNextCompact(model: AppModel, item: LaterItem, actions: QueueActions) {
-    val c = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 14.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(c.surfaceContainerLow)
-            .clickable { model.showLater(item) }
-            .padding(12.dp),
-    ) {
-        BigThumbnail(model, item, width = null, playIcon = 52.dp)
-        Text("UP NEXT", style = MaterialTheme.typography.labelLarge, color = c.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-        Text(
-            item.title ?: "Untitled video",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Text(details(item, actions), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        // One row of equal buttons; Watched and Remove without icons, so the labels fit.
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { model.open(item.id) },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent.pastelPink, contentColor = Accent.onAccent),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(1f).height(ControlHeight),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Play", maxLines = 1, fontWeight = FontWeight.SemiBold)
-            }
-            actions.watched?.let { watched ->
-                OutlinedButton(
-                    onClick = watched,
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).height(ControlHeight),
-                ) { Text("Watched", maxLines = 1) }
-            }
-            OutlinedButton(
-                onClick = actions.remove,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.weight(1f).height(ControlHeight),
-            ) { Text("Remove", maxLines = 1) }
-        }
-    }
-}
+private fun UpNextCompact(model: AppModel, item: LaterItem, actions: QueueActions) =
+    QueueRowCompact(model, item, actions, label = "UP NEXT")
 
 /**
- * What a big row offers besides Play: Watched (the queue only), Add to playlist, and Remove from
- * wherever it is. [verb] says what the row's date is ("saved 3 days ago").
+ * What a big row offers: Watched (the queue only), Add to playlist, and Remove from wherever it is. [verb] says what the row's date is ("saved 3 days ago").
  */
 internal class QueueActions(
     val watched: (() -> Unit)?,
@@ -451,62 +405,83 @@ internal class QueueActions(
     val removeActive: Boolean = false,
     /** How the time it was saved or watched is said: "1 week ago", or (under a day's heading) "at 20:14". */
     val whenLabel: (java.time.Instant) -> String? = { formatAge(it) },
+    /** What's said once it's taken off the list, with Undo ("Removed from the queue"); null where the last button doesn't remove. */
+    val removedText: String? = null,
+    /** In a list other than the queue: Save for later too (in the menu, and swiping right). */
+    val saveable: Boolean = false,
 ) {
     companion object {
-        fun later(model: AppModel, item: LaterItem) =
-            QueueActions({ model.markWatched(item) }, null, { model.removeFromLater(item.id) }, "Remove from the queue", "saved")
-
-        fun playlist(model: AppModel, item: LaterItem) =
-            QueueActions(null, null, { model.removeFromPlaylist(listOf(item.id)) }, "Remove from the playlist", "added")
-
-        fun liked(model: AppModel, item: LaterItem) = QueueActions(
-            null, { model.openAddToPlaylist(listOf(item.id)) }, { model.mark(listOf(item.id), null) }, "Unlike", "liked",
+        fun later(model: AppModel, item: LaterItem) = QueueActions(
+            { model.removeWithUndo(item.id, "Marked as watched") { model.markWatched(item) } }, null,
+            { model.removeWithUndo(item.id, "Removed from the queue") { model.removeFromLater(item.id) } }, "Remove from the queue", "saved",
+            removedText = "Removed from the queue",
         )
 
-        /** An upload of someone followed: play it, keep it in a playlist, or save it for later. */
+        fun playlist(model: AppModel, item: LaterItem) = QueueActions(
+            null, null, { model.removeWithUndo(item.id, "Removed from the playlist") { model.removeFromPlaylist(listOf(item.id)) } },
+            "Remove from the playlist", "added", removedText = "Removed from the playlist", saveable = true,
+        )
+
+        fun liked(model: AppModel, item: LaterItem) = QueueActions(
+            null, { model.openAddToPlaylist(listOf(item.id)) }, { model.removeWithUndo(item.id, "Unliked") { model.mark(listOf(item.id), null) } }, "Unlike", "liked",
+            removeIcon = Icons.Outlined.ThumbDown, removedText = "Unliked", saveable = true,
+        )
+
+        /** An upload of someone followed: keep it in a playlist, or save it for later. */
         fun upload(model: AppModel, item: LaterItem, saved: Boolean, onToggleLater: () -> Unit) = QueueActions(
             null, { model.openAddToPlaylist(listOf(item.id)) }, onToggleLater, if (saved) "Saved for later" else "Save for later", "",
-            removeIcon = Icons.Outlined.WatchLater, removeActive = saved,
+            removeIcon = if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, removeActive = saved,
         )
 
         /** [byDay]: under a heading for the day, so the row says the time of day instead of how long ago. */
         fun history(model: AppModel, item: LaterItem, watchCount: Int, byDay: Boolean = false) = QueueActions(
-            null, { model.openAddToPlaylist(listOf(item.id)) }, { model.forget(listOf(item.id)) }, "Remove from history",
+            null, { model.openAddToPlaylist(listOf(item.id)) }, { model.removeWithUndo(item.id, "Removed from history") { model.forget(listOf(item.id)) } }, "Remove from history",
             // "watched 4×, last 6 days ago" for a rewatched video.
             if (watchCount > 1) "watched $watchCount×, last" else "watched",
             note = "watched $watchCount×".takeIf { watchCount > 1 && item.savedAt == java.time.Instant.EPOCH },
             whenLabel = if (byDay) { t -> "at " + timeOfDay(t) } else { t -> formatAge(t) },
+            removedText = "Removed from history", saveable = true,
         )
     }
 }
 
-/** A queued video on a phone: a small thumbnail, the title, and its actions under the title. */
+/** Saves [item] for later, or takes it off watch later if it's there. */
+private fun toggleLater(model: AppModel, item: LaterItem) =
+    model.toggleLater(VideoStub(item.id, item.title ?: "the video", null, item.channelName, item.durationSeconds, false, item.uploadedAt))
+
+/** Save for later, for a list other than the queue: on when it's in the queue. */
+private fun saveAction(model: AppModel, item: LaterItem): VideoAction {
+    val saved = model.later.any { it.id == item.id }
+    return VideoAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later" else "Save for later", saved) { toggleLater(model, item) }
+}
+
+/** A row's ⋮ menu: everything it offers, the way it's removed last. */
+private fun QueueActions.menu(model: AppModel, item: LaterItem): List<VideoAction> = buildList {
+    watched?.let { add(VideoAction(Icons.Outlined.CheckCircle, "Mark as watched", onClick = it)) }
+    if (saveable) add(saveAction(model, item))
+    playlist?.let { add(VideoAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist", onClick = it)) }
+    add(VideoAction(removeIcon, removeHint, removeActive, remove))
+}
+
+/** Swiping right: Watched in the queue, else saving for later (an upload's last button is that). */
+private fun QueueActions.swipeRight(model: AppModel, item: LaterItem): VideoAction? = when {
+    watched != null -> VideoAction(Icons.Outlined.CheckCircle, "Watched", onClick = watched)
+    saveable -> saveAction(model, item).let { VideoAction(it.icon, if (it.active) "Unsave" else "Save", it.active, it.onClick) }
+    removedText == null -> VideoAction(removeIcon, if (removeActive) "Unsave" else "Save", removeActive, remove)
+    else -> null
+}
+
+/** Swiping left: off the list, with Undo. */
+private fun QueueActions.swipeLeft(): VideoAction? =
+    removedText?.let { VideoAction(Icons.Outlined.DeleteOutline, if (removedText == "Unliked") "Unlike" else "Remove", onClick = remove) }
+
+/** A video of a big list on a phone: a full-width card, its actions in its ⋮ menu and as swipes. */
 @Composable
-private fun QueueRowCompact(model: AppModel, item: LaterItem, actions: QueueActions) {
-    val c = MaterialTheme.colorScheme
-    // Anywhere on the row opens the video; its buttons do their own thing.
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { model.showLater(item) }.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        BigThumbnail(model, item, width = 136.dp, playIcon = 30.dp)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(
-                item.title ?: "Untitled video",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(details(item, actions), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoundAction(Icons.Filled.PlayArrow, "Play", filled = true) { model.open(item.id) }
-                actions.watched?.let { RoundAction(Icons.Outlined.CheckCircle, "Mark as watched", onClick = it) }
-                actions.playlist?.let { RoundAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist", onClick = it) }
-                RoundAction(actions.removeIcon, actions.removeHint, filled = actions.removeActive, onClick = actions.remove)
-            }
-        }
-    }
+private fun QueueRowCompact(model: AppModel, item: LaterItem, actions: QueueActions, label: String? = null) {
+    VideoCard(
+        model, item.id, item.title, details(item, actions), item.durationSeconds, { model.showLater(item) },
+        actions.menu(model, item), actions.swipeRight(model, item), actions.swipeLeft(), label,
+    )
 }
 
 /** A video in a big row: thumbnail, title, a line about it, and its actions. [position] numbers it in a window. */
@@ -516,6 +491,8 @@ internal fun QueueRow(model: AppModel, item: LaterItem, position: Int?, actions:
     // Too narrow for the thumbnail, the text and four buttons in a line: the phone's row instead.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     if (maxWidth < 720.dp) return@BoxWithConstraints QueueRowCompact(model, item, actions)
+    // Gone at once while its removal waits for Undo.
+    if (model.removing(item.id)) return@BoxWithConstraints
     val thumbnail = (maxWidth * 0.26f).coerceIn(170.dp, 230.dp)
     val c = MaterialTheme.colorScheme
     val hover = remember { MutableInteractionSource() }
@@ -539,7 +516,7 @@ internal fun QueueRow(model: AppModel, item: LaterItem, position: Int?, actions:
                 modifier = Modifier.width(36.dp),
             )
         }
-        BigThumbnail(model, item, width = thumbnail, playIcon = 36.dp)
+        BigThumbnail(model, item, width = thumbnail)
         Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
             Text(
                 item.title ?: "Untitled video",
@@ -551,24 +528,28 @@ internal fun QueueRow(model: AppModel, item: LaterItem, position: Int?, actions:
             )
             Text(details(item, actions), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         }
-        RoundAction(Icons.Filled.PlayArrow, "Play", filled = true) { model.open(item.id) }
+        // No Play: clicking the video opens its page, where Play is.
         actions.watched?.let {
-            Spacer(Modifier.width(8.dp))
             RoundAction(Icons.Outlined.CheckCircle, "Mark as watched: off the queue and never recommended again", onClick = it)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (actions.saveable) {
+            val save = saveAction(model, item)
+            RoundAction(save.icon, save.label, filled = save.active, onClick = save.onClick)
+            Spacer(Modifier.width(8.dp))
         }
         actions.playlist?.let {
-            Spacer(Modifier.width(8.dp))
             RoundAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist", onClick = it)
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
         RoundAction(actions.removeIcon, actions.removeHint, filled = actions.removeActive, onClick = actions.remove)
     }
     }
 }
 
-/** A 16:9 thumbnail that plays on click, zooms a little under the mouse and shows the length. */
+/** A 16:9 thumbnail that opens the video on click, zooms a little under the mouse and shows the length. */
 @Composable
-private fun BigThumbnail(model: AppModel, item: LaterItem, width: Dp?, playIcon: Dp) {
+private fun BigThumbnail(model: AppModel, item: LaterItem, width: Dp?) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     val zoom by animateFloatAsState(if (hovered) 1.05f else 1f)
@@ -585,14 +566,6 @@ private fun BigThumbnail(model: AppModel, item: LaterItem, width: Dp?, playIcon:
             .tapOrHold(model.platform.isMobile, { model.showLater(item) }) { holding = it },
     ) {
         if (model.showThumbnails) ThumbnailImage(model, item.id, large = true, zoom = zoom, compact = width != null && width < 300.dp, preview = hovered || holding)
-        if (hovered) {
-            Box(
-                Modifier.align(Alignment.Center).size(playIcon).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(playIcon * 0.6f))
-            }
-        }
         formatDuration(item.durationSeconds)?.let {
             Text(
                 it,

@@ -1057,12 +1057,42 @@ class AppModel(
         channelName: String? = null,
         durationSeconds: Long? = null,
         uploadedAt: Instant? = null,
+        /** Starts it too, where Forage plays videos itself ([playsOnOpen]). */
+        play: Boolean = playsOnOpen,
     ) {
         if (videoPage?.id == id) return
         // Only the page on screen plays.
         videoStack = videoStack.map { if (it.playing) it.copy(playing = false, playback = null) else it } +
             VideoPage(id, title, channel, channelName, durationSeconds, uploadedAt, loading = true, aspect = shapes[id])
         launchQuiet { loadPage(id, fetch = true) }
+        if (play) startOnOpen(id)
+    }
+
+    /**
+     * Opening a video starts it, as on YouTube, where Forage plays videos itself (the phone's own
+     * player): lists need no Play button. Elsewhere (mpv, the browser: another window) its page opens
+     * and Play there starts it.
+     */
+    val playsOnOpen: Boolean get() = platform.isMobile && player == Player.IN_APP && Player.IN_APP in platform.players
+
+    /** Started by opening them, not yet in the history: they go in once they've played a few seconds (see [notePosition]). */
+    private val startedByOpening = HashSet<PlatformId>()
+
+    private fun startOnOpen(id: PlatformId) {
+        startedByOpening += id
+        playHere(id, record = false)
+    }
+
+    /** A video started by opening it has played long enough to count as watched: into the history, as Play would put it. */
+    private fun recordStartedWatch(id: PlatformId) {
+        if (!startedByOpening.remove(id) || !recordHistory) return
+        updatePage(id) { it.copy(inLibrary = it.inLibrary.copy(watchCount = it.inLibrary.watchCount + 1, lastWatched = Instant.now())) }
+        val page = videoStack.lastOrNull { it.id == id }
+        launchQuiet {
+            page?.let { rememberPage(it) }
+            library.recordWatch(id)
+            if (currentSource == LibrarySource.History) loadRows()
+        }
     }
 
     fun showPick(pick: StoredPick) = showVideo(pick.video, pick.title, pick.channel, pick.channelName, pick.durationSeconds, pick.uploadedAt)
@@ -1233,6 +1263,8 @@ class AppModel(
         val page = videoPage ?: return
         // Already playing here: Play has nothing more to do.
         if (page.playing && page.playbackProblem == null) return
+        // Pressed Play: it counts at once, whether or not opening it had started it.
+        startedByOpening -= page.id
         launchQuiet { rememberPage(page) }
         open(page.id)
         if (recordHistory) {
@@ -1519,6 +1551,53 @@ class AppModel(
     var job by mutableStateOf<Job?>(null)
         private set
     var message by mutableStateOf<String?>(null)
+
+    /** A video taken off a list (swiped away), waiting [UNDO_SECONDS] for Undo before it's done. */
+    class PendingRemoval(val id: PlatformId, val text: String, internal val commit: () -> Unit)
+
+    /** The removal waiting for Undo, if any: its video is hidden from its list meanwhile. */
+    var pendingRemoval by mutableStateOf<PendingRemoval?>(null)
+        private set
+    private var pendingRemovalJob: CoroutineJob? = null
+
+    /**
+     * Takes [id] off a list at once, saying [text] with Undo; [commit] does it a few seconds later
+     * unless undone (or when another removal comes, or Forage closes). Waiting rather than undoing
+     * after the fact works the same for every list: a history entry, once removed, couldn't be put back.
+     */
+    fun removeWithUndo(id: PlatformId, text: String, commit: () -> Unit) {
+        commitPendingRemoval()
+        val removal = PendingRemoval(id, text, commit)
+        pendingRemoval = removal
+        pendingRemovalJob = ownScope.launch {
+            delay(UNDO_SECONDS * 1000)
+            if (pendingRemoval === removal) commitPendingRemoval()
+        }
+    }
+
+    /** Undo: the video comes back where it was, nothing was changed. */
+    fun undoRemoval() {
+        pendingRemovalJob?.cancel()
+        pendingRemoval = null
+    }
+
+    /** Does the waiting removal now. */
+    fun commitPendingRemoval() {
+        val removal = pendingRemoval ?: return
+        pendingRemovalJob?.cancel()
+        pendingRemoval = null
+        removal.commit()
+    }
+
+    /** The first time a phone shows videos that can be swiped: says so, once. */
+    fun swipeTip() {
+        if (settings.swipeTipShown || !platform.isMobile) return
+        settings.swipeTipShown = true
+        message = "Tip: swipe a video right or left for quick actions; ⋮ has them all"
+    }
+
+    /** Whether [id] is hidden from its list while its removal waits for Undo. */
+    fun removing(id: PlatformId): Boolean = pendingRemoval?.id == id
 
     /**
      * A player quit with an error, with what it said last: shown until it's closed, in full and
@@ -2317,6 +2396,18 @@ class AppModel(
     }
 
     /** Likes a search result, or takes the like back; its details follow in the background. */
+    /** Not interested in a search result (swiped away): off the results, with Undo, then a negative example. */
+    fun notInterestedFromSearch(stub: VideoStub) = removeWithUndo(stub.id, "Marked not interested") {
+        searchResults = searchResults.filter { it.id != stub.id }
+        searchLiked = searchLiked - stub.id
+        topicsCurrent = false
+        launchQuiet {
+            library.remember(stub.id, stub.title, stub.channel, stub.channelName, stub.isShort, stub.durationSeconds, stub.uploadedAt)
+            profiles.mark(profile, listOf(stub.id), VideoState.NOT_INTERESTED)
+            loadProfiles()
+        }
+    }
+
     fun likeFromSearch(stub: VideoStub) {
         if (stub.id in searchLiked) {
             searchLiked = searchLiked - stub.id
@@ -2643,7 +2734,7 @@ class AppModel(
 
     /** Plays the video on its page, opening the page first where it isn't on screen. */
     private fun playHere(id: PlatformId, record: Boolean = true) {
-        if (videoPage?.id != id) showVideo(id)
+        if (videoPage?.id != id) showVideo(id, play = false)
         updatePage(id) { it.copy(playing = true, playback = null, playbackProblem = null, playFrom = resumeFrom(id)) }
         launchQuiet {
             if (record && recordHistory) {
@@ -2683,6 +2774,7 @@ class AppModel(
      */
     fun notePosition(id: PlatformId, seconds: Long, duration: Long) {
         if (!recordHistory || duration <= 0 || seconds < 0) return
+        if (id in startedByOpening && seconds >= OPENED_COUNTS_AFTER_SECONDS) recordStartedWatch(id)
         val known = videoStack.lastOrNull { it.id == id }?.shownDuration
         if (known != null && known > 0 && kotlin.math.abs(known - duration) > maxOf(15, known / 20)) return
         when {
@@ -3041,6 +3133,8 @@ class AppModel(
 
     /** Closes the models and the database, folding pending changes into the database file. */
     fun close() {
+        // A removal still waiting for Undo is done (it was meant).
+        commitPendingRemoval()
         sync?.stop()
         models.close()
         runCatching { storage.close() }
@@ -3165,6 +3259,12 @@ class AppModel(
 
         /** Positions closer than this to the start aren't kept: that's barely started. */
         const val MIN_POSITION_SECONDS = 10L
+
+        /** A video started by opening it counts as watched once it has played this long (an accidental tap doesn't). */
+        const val OPENED_COUNTS_AFTER_SECONDS = 5L
+
+        /** How long a removal waits for Undo. */
+        const val UNDO_SECONDS = 5L
 
         /** Picking up a little before where it was left off. */
         const val RESUME_REWIND_SECONDS = 3L

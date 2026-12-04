@@ -792,12 +792,11 @@ private fun StatePill(state: VideoState?, modifier: Modifier = Modifier, solid: 
     )
 }
 
-/** One-click actions for a single video, shown while the mouse is over its row. */
+/** One-click actions for a single video, shown while the mouse is over its row (clicking the row opens it, where Play is). */
 @Composable
 private fun QuickActions(model: AppModel, row: LibraryRow) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val liked = row.state == VideoState.LIKED
-        QuickButton(Icons.Filled.PlayArrow, "Play") { model.open(row.id) }
         QuickButton(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", accent = !liked) {
             model.mark(listOf(row.id), if (liked) null else VideoState.LIKED)
         }

@@ -280,8 +280,24 @@ private fun TopicStrip(model: AppModel) {
     }
 }
 
+/**
+ * A pick: on a phone it can be swiped too, right to save it for later, left for not interested
+ * (the same as its buttons).
+ */
 @Composable
 private fun PickCard(model: AppModel, view: PickView) {
+    if (!LocalCompact.current) return PickCardContent(model, view)
+    LaunchedEffect(Unit) { model.swipeTip() }
+    val saved = Feedback.SAVED in view.feedback
+    val rejected = Feedback.NOT_INTERESTED in view.feedback
+    SwipeToAct(
+        right = VideoAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Unsave" else "Save", saved) { model.feedback(view, Feedback.SAVED) },
+        left = VideoAction(Icons.Outlined.Block, if (rejected) "Interested after all" else "Not interested", rejected) { model.feedback(view, Feedback.NOT_INTERESTED) },
+    ) { PickCardContent(model, view) }
+}
+
+@Composable
+private fun PickCardContent(model: AppModel, view: PickView) {
     val pick = view.pick
     val rejected = Feedback.NOT_INTERESTED in view.feedback
     val hover = remember { MutableInteractionSource() }
@@ -298,7 +314,8 @@ private fun PickCard(model: AppModel, view: PickView) {
 
     // Anywhere on the card opens the video; its buttons do their own thing.
     Column(
-        Modifier.alpha(if (rejected) 0.45f else 1f).clip(RoundedCornerShape(14.dp))
+        // Opaque, so what a swipe shows behind it stays behind it.
+        Modifier.background(MaterialTheme.colorScheme.background).alpha(if (rejected) 0.45f else 1f).clip(RoundedCornerShape(14.dp))
             .hoverable(cardHover)
             .clickable { model.showPick(pick) }.pointerHoverIcon(PointerIcon.Hand),
     ) {
@@ -325,13 +342,7 @@ private fun PickCard(model: AppModel, view: PickView) {
             }
             if (!compact) {
                 // Like YouTube's: on the thumbnail while the mouse is over the card; one that's on stays, filled.
-                Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ThumbAction(Icons.Outlined.ThumbUp, if (liked) "Liked; click to undo" else "Like", liked, cardHovered) { model.feedback(view, Feedback.LIKE) }
-                    ThumbAction(Icons.Outlined.Block, if (rejected) "Not interested; click to undo" else "Not interested", rejected, cardHovered) { model.feedback(view, Feedback.NOT_INTERESTED) }
-                    ThumbAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later; click to remove" else "Save for later", saved, cardHovered) {
-                        model.feedback(view, Feedback.SAVED)
-                    }
-                }
+                ThumbActions(pickActions(model, view), cardHovered, Modifier.align(Alignment.TopEnd))
             }
         }
 
@@ -436,27 +447,18 @@ private fun Action(icon: ImageVector, label: String?, active: Boolean, onClick: 
     }
 }
 
-/**
- * A round button on a card's thumbnail (in a window): dark and see-through, shown while [visible]
- * (the mouse is over the card); one that's [active] stays, filled with the accent. Named on hover.
- */
-@Composable
-private fun ThumbAction(icon: ImageVector, label: String, active: Boolean, visible: Boolean, onClick: () -> Unit) {
-    androidx.compose.animation.AnimatedVisibility(visible || active, enter = fadeIn(), exit = fadeOut()) {
-        Tooltip(tooltip = { Hint(label) }, delayMillis = 300) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(if (active) Accent.pastelPink else Color.Black.copy(alpha = 0.62f))
-                    .clickable(onClick = onClick)
-                    .pointerHoverIcon(PointerIcon.Hand),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = label, tint = if (active) Accent.onAccent else Color.White, modifier = Modifier.size(19.dp))
-            }
-        }
-    }
+/** A pick's Like, Not interested and Save, for its thumbnail's buttons in a window. */
+private fun pickActions(model: AppModel, view: PickView): List<VideoAction> {
+    val liked = Feedback.LIKE in view.feedback
+    val rejected = Feedback.NOT_INTERESTED in view.feedback
+    val saved = Feedback.SAVED in view.feedback
+    return listOf(
+        VideoAction(Icons.Outlined.ThumbUp, if (liked) "Liked; click to undo" else "Like", liked) { model.feedback(view, Feedback.LIKE) },
+        VideoAction(Icons.Outlined.Block, if (rejected) "Not interested; click to undo" else "Not interested", rejected) { model.feedback(view, Feedback.NOT_INTERESTED) },
+        VideoAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later; click to remove" else "Save for later", saved) {
+            model.feedback(view, Feedback.SAVED)
+        },
+    )
 }
 
 /**

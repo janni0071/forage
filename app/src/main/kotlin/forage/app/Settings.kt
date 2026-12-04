@@ -23,6 +23,11 @@ class Settings(private val file: File?, copyOf: Settings? = null) {
         get() = properties.getProperty("discover.search", "true").toBoolean()
         set(value) = set("discover.search", value.toString())
 
+    /** The tip about swiping videos in a phone's lists was shown. */
+    var swipeTipShown: Boolean
+        get() = properties.getProperty("tips.swipe", "false").toBoolean()
+        set(value) = set("tips.swipe", value.toString())
+
     var showShorts: Boolean
         get() = properties.getProperty("discover.shorts", "false").toBoolean()
         set(value) = set("discover.shorts", value.toString())

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ThumbUp
@@ -121,13 +122,28 @@ fun SearchScreen(model: AppModel) {
 /** One result: the picture to tap (or hold for a preview), what it is, and Play, Like, Later and Playlist. */
 @Composable
 private fun ResultCard(model: AppModel, stub: VideoStub, liked: Boolean, saved: Boolean) {
+    val like = VideoAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked) { model.likeFromSearch(stub) }
+    val save = VideoAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later" else "Save for later", saved) { model.toggleLater(stub) }
+    val playlist = VideoAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist") { model.openAddToPlaylist(listOf(stub.id)) }
+    val notInterested = VideoAction(Icons.Outlined.Block, "Not interested") { model.notInterestedFromSearch(stub) }
+    val meta = listOfNotNull(stub.channelName, formatAge(stub.uploadedAt), "Short".takeIf { stub.isShort }).joinToString("  ·  ")
+    // On a phone: a full-width card, its actions in the ⋮ menu and as swipes.
+    if (LocalCompact.current) {
+        return VideoCard(
+            model, stub.id, stub.title, meta, stub.durationSeconds, { model.showVideo(stub) },
+            listOf(like, save, playlist, notInterested),
+            right = VideoAction(save.icon, if (saved) "Unsave" else "Save", saved, save.onClick), left = notInterested,
+        )
+    }
     val c = MaterialTheme.colorScheme
+    if (model.removing(stub.id)) return
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    val cardHover = remember { MutableInteractionSource() }
+    val cardHovered by cardHover.collectIsHoveredAsState()
     val zoom by animateFloatAsState(if (hovered) 1.04f else 1f)
-    var holding by remember { mutableStateOf(false) }
-    // Anywhere on the card opens the video; its buttons do their own thing.
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { model.showVideo(stub) }.pointerHoverIcon(PointerIcon.Hand)) {
+    // Anywhere on the card opens the video; the buttons on its thumbnail do their own thing.
+    Column(Modifier.clip(RoundedCornerShape(14.dp)).hoverable(cardHover).clickable { model.showVideo(stub) }.pointerHoverIcon(PointerIcon.Hand)) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -136,19 +152,12 @@ private fun ResultCard(model: AppModel, stub: VideoStub, liked: Boolean, saved: 
                 .background(c.surfaceVariant)
                 .hoverable(hover)
                 .pointerHoverIcon(PointerIcon.Hand)
-                .tapOrHold(model.platform.isMobile, { model.showVideo(stub) }) { holding = it },
+                .clickable { model.showVideo(stub) },
         ) {
-            if (model.showThumbnails) ThumbnailImage(model, stub.id, large = true, zoom = zoom, preview = hovered || holding)
-            formatDuration(stub.durationSeconds)?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                        .clip(RoundedCornerShape(5.dp)).background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
+            if (model.showThumbnails) ThumbnailImage(model, stub.id, large = true, zoom = zoom, preview = hovered)
+            formatDuration(stub.durationSeconds)?.let { Badge(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
+            // As on YouTube: on the thumbnail while the mouse is over the card; one that's on stays.
+            ThumbActions(listOf(like, save, playlist), cardHovered, Modifier.align(Alignment.TopEnd))
         }
         Text(
             stub.title,
@@ -156,17 +165,10 @@ private fun ResultCard(model: AppModel, stub: VideoStub, liked: Boolean, saved: 
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 10.dp).clickable { model.showVideo(stub) },
+            modifier = Modifier.padding(top = 10.dp),
         )
-        val meta = listOfNotNull(stub.channelName, formatAge(stub.uploadedAt), "Short".takeIf { stub.isShort }).joinToString("  ·  ")
         if (meta.isNotEmpty()) {
-            Text(meta, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RoundAction(Icons.Filled.PlayArrow, "Play", filled = true) { model.play(stub) }
-            RoundAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", filled = liked) { model.likeFromSearch(stub) }
-            RoundAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later" else "Save for later", filled = saved) { model.toggleLater(stub) }
-            RoundAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist") { model.openAddToPlaylist(listOf(stub.id)) }
+            Text(meta, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
         }
     }
 }
