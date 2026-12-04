@@ -43,6 +43,19 @@ import forage.app.ui.VideoSurface
 import forage.core.source.Playback
 
 /**
+ * A web view that can be kept believing its window is in sight: the web view pauses a page's
+ * video as soon as its window is hidden (Forage in the background, the screen locked), which
+ * background play mustn't let happen. Only while [keepVisible]; otherwise as any web view.
+ */
+class KeptWebView(context: android.content.Context) : WebView(context) {
+    var keepVisible = false
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(if (keepVisible) View.VISIBLE else visibility)
+    }
+}
+
+/**
  * Forage's own player on Android: ExoPlayer for streams (YouTube's video and audio, played
  * together), a web view for pages made for embedding (Pornhub's), with the site's own controls.
  *
@@ -53,7 +66,7 @@ import forage.core.source.Playback
 class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     private var exo: ExoPlayer? = null
     private var exoPlays: Playback? = null
-    private var web: WebView? = null
+    private var web: KeptWebView? = null
     private var webPlays: Playback? = null
 
     /** The embedded page's video as Android's media session, while it plays on in the background. */
@@ -356,7 +369,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         embeddedShape = shape
         val resumeAt = startAt
         val length = expected
-        val view = WebView(activity).apply {
+        val view = KeptWebView(activity).apply {
             keepScreenOn = true
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
@@ -496,7 +509,9 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         reportEmbedded()
         val page = web
         if (page != null && embedState?.paused == false && playsInBackground()) {
-            // The embedded page plays on (not paused, its timers running), presented as the session.
+            // The embedded page plays on (not paused, its timers running, its window still "in
+            // sight" to it), presented as the session.
+            page.keepVisible = true
             PlaybackService.show(activity, embeddedSession(page))
         } else {
             page?.onPause()
@@ -517,6 +532,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
 
     /** Back in sight: the picture comes back, where it played on; an embedded page's session ends. */
     fun resume() {
+        web?.keepVisible = false
         web?.onResume()
         exo?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build() }
         endEmbeddedSession()
