@@ -32,8 +32,11 @@ class AndroidFingerprint(private val context: Context, private val activity: () 
     private val file = File(context.noBackupFilesDir, "vault-fingerprint.bin")
     private var kept by mutableStateOf(file.isFile)
 
+    /** Asked as the vault's dialog opens: never lets a problem asking go further than "not available". */
     override val available: Boolean
-        get() = context.getSystemService(BiometricManager::class.java)?.canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        get() = runCatching {
+            context.getSystemService(BiometricManager::class.java)?.canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
 
     override val enabled: Boolean get() = kept
 
@@ -109,6 +112,14 @@ class AndroidFingerprint(private val context: Context, private val activity: () 
     private fun ask(cipher: Cipher, title: String, subtitle: String?, then: (Cipher?, String?) -> Unit) {
         val shown = activity() ?: return then(null, "Open Forage to use the fingerprint")
         val executor = context.mainExecutor
+        try {
+            showPrompt(shown, executor, cipher, title, subtitle, then)
+        } catch (e: Exception) {
+            then(null, "The fingerprint didn't work: ${e.message ?: e}")
+        }
+    }
+
+    private fun showPrompt(shown: Activity, executor: java.util.concurrent.Executor, cipher: Cipher, title: String, subtitle: String?, then: (Cipher?, String?) -> Unit) {
         val prompt = BiometricPrompt.Builder(shown)
             .setTitle(title)
             .apply { subtitle?.let(::setSubtitle) }
