@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) {
             app.platform.picker = null
             app.platform.saver = null
+            if (app.platform.activity?.get() === this) app.platform.activity = null
             videos.release()
         }
         super.onDestroy()
@@ -211,6 +212,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         sideways = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        app.platform.activity = java.lang.ref.WeakReference(this)
         app.platform.picker = { mimeTypes, then ->
             picked = then
             pickFile.launch(mimeTypes)

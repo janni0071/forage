@@ -391,6 +391,23 @@ private fun PrivacyPage(model: AppModel) {
     val c = MaterialTheme.colorScheme
     val compact = LocalCompact.current
     Column {
+        // In the private vault, on a device with a fingerprint: whether it unlocks the vault.
+        val fingerprint = model.platform.fingerprint
+        if (model.isPrivate && fingerprint != null && (fingerprint.available || fingerprint.enabled)) {
+            Section("Unlocking", null)
+            if (fingerprint.enabled) {
+                SwitchRow(
+                    title = "Unlock with fingerprint",
+                    text = "The PIN is kept on this phone, encrypted with a key only your fingerprint releases (and that adding or " +
+                        "changing fingerprints voids). Its being on shows this phone has a vault. Off forgets it; the PIN still works.",
+                    checked = true,
+                    onChange = { if (!it) { fingerprint.disable(); model.message = "The vault unlocks with its PIN only again" } },
+                )
+            } else {
+                Hint("To unlock this vault with your fingerprint, tick \"Unlock with fingerprint next time\" when you next enter its PIN.")
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         Section("Thumbnails", null)
         SwitchRow(
             title = "Show thumbnails",

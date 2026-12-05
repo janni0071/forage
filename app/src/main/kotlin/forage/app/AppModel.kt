@@ -3209,10 +3209,18 @@ class AppModel(
      * Unlocks the private vault for [pin], or with [create] makes one (opening it instead if that
      * PIN has one already). The PIN is wiped from memory afterwards.
      */
-    fun unlockPrivate(pin: CharArray, create: Boolean): CoroutineJob? {
+    fun unlockPrivate(
+        pin: CharArray,
+        create: Boolean,
+        /** Keep the PIN for unlocking with a fingerprint next time, once it has opened the vault. */
+        rememberFingerprint: Boolean = false,
+        /** The PIN came from the fingerprint: if it no longer opens anything, it's forgotten. */
+        fromFingerprint: Boolean = false,
+    ): CoroutineJob? {
         if (!offersPrivateVault || privateBusy) return null
         privateError = null
         privateBusy = true
+        val keep = if (rememberFingerprint && platform.fingerprint != null) pin.copyOf() else null
         return scope.launch {
             try {
                 val opened = withContext(Dispatchers.IO) {
@@ -3230,8 +3238,22 @@ class AppModel(
                     }
                 }
                 if (opened == null) {
-                    privateError = "Nothing unlocks with that PIN"
+                    keep?.fill('\u0000')
+                    if (fromFingerprint) {
+                        // The PIN changed, or the vault went: the kept one is no use any more.
+                        platform.fingerprint?.disable()
+                        privateError = "The fingerprint's PIN doesn't unlock anything now: enter the PIN"
+                    } else {
+                        privateError = "Nothing unlocks with that PIN"
+                    }
                 } else {
+                    // Asked to: the fingerprint confirms, and the PIN is kept for it.
+                    keep?.let { pinToKeep ->
+                        platform.fingerprint?.enable(pinToKeep) { kept, problem ->
+                            pinToKeep.fill('\u0000')
+                            message = if (kept) "Your fingerprint unlocks this vault from now on" else problem
+                        }
+                    }
                     opened.onLock = { lockPrivate() }
                     opened.reload()
                     // A vault just made: its own welcome (a PIN that opened an existing one finds it filled).
@@ -3256,6 +3278,17 @@ class AppModel(
     }
 
     /** Locks the private vault: it disappears at once, then finishes saving in the background. */
+    /** The vault opens with a fingerprint, where one is set up for it: asks for it, then unlocks with the kept PIN. */
+    fun unlockWithFingerprint() {
+        val fingerprint = platform.fingerprint?.takeIf { it.enabled } ?: return
+        if (privateBusy) return
+        privateError = null
+        fingerprint.unlock { pin, problem ->
+            if (pin != null) unlockPrivate(pin, create = false, fromFingerprint = true)
+            else if (problem != null) privateError = problem
+        }
+    }
+
     fun lockPrivate(): CoroutineJob? {
         val open = privateModel ?: return null
         privateModel = null

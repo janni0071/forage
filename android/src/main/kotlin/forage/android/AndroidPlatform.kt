@@ -33,6 +33,11 @@ import java.io.File
 class AndroidPlatform(private val context: Context) : Platform {
     override val isMobile = true
 
+    /** The activity on screen, for the system's prompts (the fingerprint). Set while there is one. */
+    var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+    override val fingerprint: forage.app.FingerprintUnlock by lazy { AndroidFingerprint(context) { activity?.get() } }
+
     override fun decodeImage(bytes: ByteArray): ImageBitmap =
         (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Not an image Android can decode")).asImageBitmap()
 

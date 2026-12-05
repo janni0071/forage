@@ -1,5 +1,14 @@
 package forage.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -207,6 +216,10 @@ private fun PrivateVaultDialog(model: AppModel) {
     var repeat by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val shownProblem = problem ?: model.privateError
+    // Unlocking with a fingerprint, where the device has one: once switched on, by ticking the box below.
+    val fingerprint = model.platform.fingerprint
+    val withFingerprint = !creating && fingerprint?.enabled == true
+    var rememberFingerprint by remember { mutableStateOf(false) }
     val submit = {
         problem = when {
             pin.isEmpty() -> "Enter your PIN or passphrase"
@@ -215,9 +228,22 @@ private fun PrivateVaultDialog(model: AppModel) {
             else -> null
         }
         if (problem == null) {
-            model.unlockPrivate(pin.toCharArray(), create = creating)
+            model.unlockPrivate(pin.toCharArray(), create = creating, rememberFingerprint = rememberFingerprint)
             pin = ""
             repeat = ""
+        }
+    }
+    // Set up for this vault: the fingerprint prompt comes at once, the PIN still there below it.
+    LaunchedEffect(withFingerprint) { if (withFingerprint) model.unlockWithFingerprint() }
+    // Ready to type as it opens (not under the fingerprint prompt, where a keyboard would only be in the way).
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(creating) {
+        if (withFingerprint) return@LaunchedEffect
+        // The dialog's field is there a frame or two after the dialog: asked again until it takes.
+        repeat(20) {
+            kotlinx.coroutines.delay(25)
+            // False (or, before the field is there, an exception) until it takes.
+            if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
         }
     }
     AlertDialog(
@@ -232,18 +258,36 @@ private fun PrivateVaultDialog(model: AppModel) {
                             "recommendations, stored encrypted. Until you unlock it, nothing about it shows anywhere.\n\n" +
                             "There's no way to recover a forgotten PIN, not even for you. Prefer a few words over a short " +
                             "number: someone with the file could try short PINs one by one."
+                    } else if (withFingerprint) {
+                        "Use your fingerprint, or enter the PIN or passphrase of your private vault."
                     } else {
                         "Enter the PIN or passphrase of your private vault."
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
-                SecretField(pin, if (creating) "New PIN or passphrase" else "PIN or passphrase", shownProblem.takeIf { !creating }, submit) {
+                SecretField(pin, if (creating) "New PIN or passphrase" else "PIN or passphrase", shownProblem.takeIf { !creating }, submit, Modifier.focusRequester(focus)) {
                     pin = it; problem = null; model.privateError = null
                 }
                 if (creating) {
                     Spacer(Modifier.height(10.dp))
                     SecretField(repeat, "Repeat it", shownProblem, submit) { repeat = it; problem = null }
+                }
+                if (withFingerprint) {
+                    TextButton(onClick = model::unlockWithFingerprint, enabled = !model.privateBusy, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(Icons.Outlined.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Use fingerprint")
+                    }
+                } else if (fingerprint?.available == true) {
+                    // Switched on by choice: once on, the dialog shows a vault exists on this device.
+                    Row(
+                        Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable { rememberFingerprint = !rememberFingerprint }.padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = rememberFingerprint, onCheckedChange = { rememberFingerprint = it })
+                        Text("Unlock with fingerprint next time", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 if (model.privateBusy) {
                     Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -272,7 +316,7 @@ private fun PrivateVaultDialog(model: AppModel) {
 }
 
 @Composable
-private fun SecretField(value: String, label: String, problem: String?, onSubmit: () -> Unit, onChange: (String) -> Unit) {
+private fun SecretField(value: String, label: String, problem: String?, onSubmit: () -> Unit, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -282,8 +326,12 @@ private fun SecretField(value: String, label: String, problem: String?, onSubmit
         isError = problem != null,
         supportingText = problem?.let { { Text(it) } },
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
-            if (e.type == KeyEventType.KeyDown && e.key == Key.Enter) { onSubmit(); true } else false
+        // A phone's keyboard: no suggestions, and its Done key unlocks.
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+        // Either Enter key: the main one and the number pad's.
+        modifier = modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { onSubmit(); true } else false
         },
     )
 }
