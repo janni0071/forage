@@ -1,0 +1,37 @@
+package forage.desktop
+
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.Linker
+import java.lang.foreign.ValueLayout
+
+/**
+ * Sets an environment variable of this very process, for native libraries that read it as they
+ * load (ONNX Runtime's ORT_DISABLE_TELEMETRY): Java has no way to, so it's the C library's setenv
+ * (Linux, macOS; _putenv_s on Windows), through Java's foreign function interface (a preview in Java
+ * 21: the app starts with --enable-preview). False where it can't.
+ */
+object ProcessEnvironment {
+    fun set(name: String, value: String): Boolean = runCatching {
+        val linker = Linker.nativeLinker()
+        val windows = "win" in System.getProperty("os.name").lowercase()
+        Arena.ofConfined().use { arena ->
+            val n = arena.allocateUtf8String(name)
+            val v = arena.allocateUtf8String(value)
+            val result = if (windows) {
+                val putenv = linker.downcallHandle(
+                    linker.defaultLookup().find("_putenv_s").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS),
+                )
+                putenv.invokeWithArguments(n, v) as Int
+            } else {
+                val setenv = linker.downcallHandle(
+                    linker.defaultLookup().find("setenv").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT),
+                )
+                setenv.invokeWithArguments(n, v, 1) as Int
+            }
+            result == 0
+        }
+    }.getOrDefault(false)
+}

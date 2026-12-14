@@ -268,6 +268,10 @@ private fun PlaybackPage(model: AppModel) {
                 }
             }
         }
+        // YouTube links from other apps: Android opens them in Forage once allowed there; on a
+        // computer a button in the browser's bookmarks hands the page on screen to Forage.
+        model.platform.linkOpening?.let { links -> LinkOpeningCard(links) }
+        if (!model.platform.isMobile) BrowserButtonCard()
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
         if (model.isPrivate && model.vaultSite != null && Player.IN_APP in model.platform.players) {
@@ -674,6 +678,87 @@ private fun <T> Segmented(options: List<Triple<T, String, ImageVector?>>, select
             }
         }
     }
+}
+
+/** The browser's "Open in Forage" button: a bookmark whose address hands the page on screen to Forage (forage://). */
+const val OPEN_IN_FORAGE_BOOKMARK = "javascript:location.href='forage://'+encodeURIComponent(location.href)"
+
+/**
+ * How to open YouTube's videos from the browser in Forage: a bookmark to make (a computer can't
+ * have Forage take only YouTube's links; the browser keeps them), its address to copy.
+ */
+@Composable
+private fun BrowserButtonCard() {
+    val c = MaterialTheme.colorScheme
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Section("Open in Forage from the browser", null)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(16.dp)) {
+        Text(
+            "A button in your browser's bookmarks bar opens the YouTube video you're looking at in Forage. Make a bookmark " +
+                "(right-click the bookmarks bar, Add bookmark), name it \"Open in Forage\" and paste this as its address:",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+        )
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                OPEN_IN_FORAGE_BOOKMARK,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHighest).padding(10.dp),
+            )
+        }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(OPEN_IN_FORAGE_BOOKMARK)); copied = true }, shape = RoundedCornerShape(12.dp)) {
+                Text(if (copied) "Copied" else "Copy")
+            }
+        }
+        Text(
+            "The first time, the browser asks whether to open Forage: allow it, and tick \"always\". Forage also offers a " +
+                "YouTube link you copied when you switch to it.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/**
+ * Whether Android opens YouTube links from other apps in Forage, and a way to its page for allowing
+ * it (asked again every few seconds, so coming back from it shows the change).
+ */
+@Composable
+private fun LinkOpeningCard(links: forage.app.LinkOpening) {
+    val c = MaterialTheme.colorScheme
+    var opened by remember { mutableStateOf(links.openedHere()) }
+    LaunchedEffect(links) {
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            opened = links.openedHere()
+        }
+    }
+    val all = opened.containsAll(links.hosts)
+    Section("YouTube links", null)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(16.dp)) {
+        Text(
+            when {
+                all -> "YouTube links from other apps open here"
+                opened.isEmpty() -> "Open YouTube links from other apps here"
+                else -> "Some YouTube links open here"
+            },
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            when {
+                all -> "Video links in messages, mail and browsers open in Forage and play. To change it, use Android's settings."
+                else -> "Android lets only the YouTube app open them by itself. In its settings for Forage, under \"Open by default\", " +
+                    "turn on opening supported links and add the YouTube ones (youtube.com, youtu.be)" +
+                    (if (opened.isNotEmpty()) ": ${links.hosts.filter { it !in opened }.joinToString(", ")} still missing." else ".")
+            },
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+        )
+        OutlinedButton(onClick = links::openSettings, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 10.dp)) {
+            Text(if (all) "Android settings" else "Set up in Android settings")
+        }
+    }
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable

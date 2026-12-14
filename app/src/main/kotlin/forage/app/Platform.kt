@@ -71,6 +71,12 @@ interface Platform {
      */
     fun share(title: String?, url: String): String?
 
+    /** The text on the clipboard, for offering a copied video link (a computer); null where it isn't read. */
+    fun clipboardText(): String? = null
+
+    /** Opening YouTube links from other apps in Forage, where the system lets the user choose that (Android); null elsewhere. */
+    val linkOpening: LinkOpening? get() = null
+
     /** Unlocking the private vault with a fingerprint (or face), where the device can; null where it can't. */
     val fingerprint: FingerprintUnlock? get() = null
 
@@ -180,4 +186,20 @@ interface FingerprintUnlock {
 
     /** Forgets the kept PIN and its key. */
     fun disable()
+}
+
+/**
+ * Links from other apps opening in Forage, as the system allows it: on Android only once the user
+ * adds them in "Open by default" for Forage (YouTube's own app is the only one Android lets claim
+ * YouTube's links by itself).
+ */
+interface LinkOpening {
+    /** The addresses Forage takes links for, e.g. youtube.com and youtu.be. */
+    val hosts: List<String>
+
+    /** Those the system opens in Forage now: none until allowed. Asks the system each time. */
+    fun openedHere(): Set<String>
+
+    /** The system's page for allowing it. */
+    fun openSettings()
 }

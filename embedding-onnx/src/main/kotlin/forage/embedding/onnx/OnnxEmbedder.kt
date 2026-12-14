@@ -12,7 +12,7 @@ class OnnxEmbedder(private val spec: ModelSpec, files: ModelFiles.Local) : Embed
     override val modelId = spec.id
     override val dimensions = spec.dimensions
 
-    private val env = OrtEnvironment.getEnvironment()
+    private val env = quietEnvironment()
     private val session = env.createSession(files.model.toString(), OrtSession.SessionOptions())
     // Plain Kotlin, so the same tokenization runs on Android; tested token for token against the reference library.
     private val tokenizer = UnigramTokenizer.load(files.tokenizer.toFile())
@@ -68,3 +68,18 @@ class OnnxEmbedder(private val spec: ModelSpec, files: ModelFiles.Local) : Embed
         session.close()
     }
 }
+
+/**
+ * ONNX Runtime with its telemetry off. Its official builds report to Microsoft (1DS,
+ * mobile.events.data.microsoft.com, with a device ID it stores) on Linux and Android too, and
+ * Forage sends nothing anywhere but to the sites it reads. Switched off as soon as the runtime is
+ * there; [ORT_DISABLE_TELEMETRY], set before it loads where the platform allows that (Android),
+ * keeps it from starting at all.
+ */
+fun quietEnvironment(): OrtEnvironment = OrtEnvironment.getEnvironment().also { env ->
+    runCatching { env.setTelemetry(false) }
+}
+
+/** The environment variable ONNX Runtime reads to keep its telemetry off from the start. */
+const val ORT_DISABLE_TELEMETRY = "ORT_DISABLE_TELEMETRY"
+

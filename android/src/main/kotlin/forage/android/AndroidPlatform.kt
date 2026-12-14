@@ -38,6 +38,8 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     override val fingerprint: forage.app.FingerprintUnlock by lazy { AndroidFingerprint(context) { activity?.get() } }
 
+    override val linkOpening: forage.app.LinkOpening by lazy { AndroidLinkOpening(context) }
+
     override fun decodeImage(bytes: ByteArray): ImageBitmap =
         (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Not an image Android can decode")).asImageBitmap()
 

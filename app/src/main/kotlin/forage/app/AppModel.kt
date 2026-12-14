@@ -1993,6 +1993,79 @@ class AppModel(
      * Adds videos by their links (SPEC, Manual add), one or several separated by spaces or lines:
      * fetches their details and likes them. Returns why the text wasn't accepted, or null.
      */
+    /**
+     * A link opened from elsewhere (another app's YouTube link, a forage:// link from the browser, a
+     * copied link): its video's page, playing where Forage plays videos itself. Says why not, or null.
+     */
+    fun openLink(text: String): String? {
+        val id = linkedVideo(text) ?: return "That isn't a link to a video Forage can open"
+        profileDialog = null
+        profileMenuOpen = false
+        settingsOpen = false
+        // The video first, even on a first start: the welcome steps aside, without counting as seen.
+        welcome = null
+        welcomeOpenedAt = null
+        showVideo(id)
+        return null
+    }
+
+    /**
+     * The video [text] links to: a link on a platform Forage knows, also inside a forage:// link
+     * (`forage://https://…`, or with the link encoded, as a browser button sends it); null if none.
+     */
+    fun linkedVideo(text: String): PlatformId? =
+        text.trim().split(Regex("\\s+")).firstNotNullOfOrNull { word ->
+            val inner = if (word.startsWith("forage:", ignoreCase = true)) {
+                word.substringAfter(':').removePrefix("//").let { rest ->
+                    if (rest.startsWith("http%3A", ignoreCase = true) || rest.startsWith("https%3A", ignoreCase = true)) {
+                        runCatching { java.net.URLDecoder.decode(rest, Charsets.UTF_8) }.getOrNull() ?: rest
+                    } else rest.replaceFirst(Regex("^(https?):/(?!/)"), "$1://")
+                }
+            } else word
+            // Only what looks like a link: a bare video ID is any 11-letter word ("programming").
+            if ('/' !in inner && ':' !in inner) null else source.parseLink(inner)
+        }
+
+    /** A video link found on the clipboard, offered for opening (in the status area, with Open). */
+    class LinkOffer(val id: PlatformId, val text: String)
+
+    var linkOffer by mutableStateOf<LinkOffer?>(null)
+        private set
+    private var lastClipboard: String? = null
+    private var linkOfferJob: CoroutineJob? = null
+
+    /**
+     * The clipboard as Forage comes to the front (a computer: copy a YouTube link anywhere, switch
+     * to Forage): a video link there is offered once, for a while; the same text never again.
+     */
+    fun offerCopiedLink(clipboard: String?) {
+        val text = clipboard?.trim()?.takeIf { it.isNotEmpty() && it.length <= 2000 } ?: return
+        if (text == lastClipboard) return
+        lastClipboard = text
+        val id = linkedVideo(text) ?: return
+        if (videoPage?.id == id) return
+        val title = cache.video(id)?.metadata?.title ?: library.video(id)?.title
+        val offer = LinkOffer(id, if (title != null) "Open the copied \"${title.take(60)}\"?" else "Open the copied video link?")
+        linkOffer = offer
+        linkOfferJob?.cancel()
+        linkOfferJob = ownScope.launch {
+            delay(LINK_OFFER_SECONDS * 1000)
+            if (linkOffer === offer) linkOffer = null
+        }
+    }
+
+    /** Opens the offered video. */
+    fun openLinkOffer() {
+        val offer = linkOffer ?: return
+        linkOffer = null
+        welcome = null
+        showVideo(offer.id)
+    }
+
+    fun dismissLinkOffer() {
+        linkOffer = null
+    }
+
     fun addByLink(text: String): String? {
         val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return "Paste a link first"
@@ -3335,6 +3408,9 @@ class AppModel(
 
         /** A video started by opening it counts as watched once it has played this long (an accidental tap doesn't). */
         const val OPENED_COUNTS_AFTER_SECONDS = 5L
+
+        /** How long a copied link stays offered. */
+        const val LINK_OFFER_SECONDS = 12L
 
         /** How long a removal waits for Undo. */
         const val UNDO_SECONDS = 5L

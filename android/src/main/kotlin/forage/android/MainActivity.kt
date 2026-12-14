@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.provider.Settings
 import android.view.OrientationEventListener
+import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -208,9 +209,27 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /**
+     * A link from another app (a YouTube video, once Android lets Forage open them): its page, in
+     * the library on screen (the private vault's while it's unlocked). Each only once.
+     */
+    private fun openLink(intent: Intent?) {
+        val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        intent.data = null
+        val model = app.model ?: return
+        val active = model.privateModel ?: model
+        active.openLink(link)?.let { active.message = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openLink(intent)
         sideways = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         app.platform.activity = java.lang.ref.WeakReference(this)
         app.platform.picker = { mimeTypes, then ->
