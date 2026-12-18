@@ -31,6 +31,9 @@ interface VaultSite {
     /** A video of the site's from a shared link; null when the link isn't one. */
     fun parseLink(text: String): PlatformId?
 
+    /** The addresses of its links that Forage can open from other apps (Android's "Open by default"), as declared for it. */
+    val linkHosts: List<String> get() = emptyList()
+
     /** Frames from across a video, worked out from its catalogue thumbnail; empty where that can't be done. */
     fun framesFromImage(url: String): List<String>
 

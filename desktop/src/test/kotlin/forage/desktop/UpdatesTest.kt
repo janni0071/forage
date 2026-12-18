@@ -40,7 +40,7 @@ class UpdatesTest {
         // Each version gets its own file: Standard's and Full's APKs both end in .apk.
         assertEquals("https://example.org/forage.apk", Updates.newer(release("v99.0.0"), "0.21.0") { "forage-$it.apk" }!!.download)
         assertEquals("https://example.org/forage-full.apk", Updates.newer(release("v99.0.0"), "0.21.0") { "forage-full-$it.apk" }!!.download)
-        assertEquals("https://example.org/forage-full.deb", Updates.newer(release("v99.0.0"), "0.21.0", forage.app.Edition::releaseFile.let { f -> { v: String -> f(v, false) } })!!.download)
+        assertEquals("https://example.org/forage-full.deb", Updates.newer(release("v99.0.0"), "0.21.0", { v: String -> forage.app.Edition.releaseFile(v, false) })!!.download)
         assertNull(Updates.newer(release("v0.20.0"), "0.21.0", standardDeb))
         assertNull(Updates.newer(release("v0.21.0"), "0.21.0", standardDeb))
         assertNull(Updates.newer(release("v99.0.0", prerelease = true), "0.21.0", standardDeb))
@@ -81,5 +81,12 @@ class UpdatesTest {
             home.deleteRecursively()
         }
         assertTrue(FORAGE_VERSION.isNotEmpty())
+    }
+
+    @Test
+    fun `each system's release file is named as the release workflow names it`() {
+        assertEquals("forage-full-1.2.3.apk", forage.app.Edition.releaseFile("1.2.3", mobile = true))
+        assertEquals("forage-full_1.2.3_amd64.deb", forage.app.Edition.releaseFile("1.2.3", mobile = false))
+        assertEquals("forage-full-1.2.3.msi", forage.app.Edition.releaseFile("1.2.3", mobile = false, windows = true))
     }
 }

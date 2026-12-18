@@ -45,6 +45,7 @@ everything.
 | --- | --- | --- |
 | Android (15 or newer, 64-bit ARM) | `forage-<version>.apk` | `forage-full-<version>.apk` |
 | Linux with `apt` (Debian, Ubuntu, Pop!_OS…), 64-bit | `forage_<version>_amd64.deb` | `forage-full_<version>_amd64.deb` |
+| Windows 10 and 11, 64-bit (preview) | `forage-<version>.msi` | `forage-full-<version>.msi` |
 
 **Android:** download the APK on your phone and open it. Android asks once to allow installing apps
 from your browser.
@@ -54,6 +55,12 @@ from your browser.
 ```bash
 sudo apt install ./forage_<version>_amd64.deb
 ```
+
+**Windows (preview):** open the installer. It installs Forage for your user only, without admin
+rights, and adds it to the Start menu. The installer isn't code-signed, so Windows SmartScreen says
+"Windows protected your PC" the first time: choose **More info**, then **Run anyway**. On Windows,
+Standard and Full install side by side rather than replacing each other. The Windows version is new
+and checked automatically on Windows, but by few people yet: please report anything that looks off.
 
 Forage then appears in your app menu. On first start it walks you through bringing your library
 along and choosing a player.

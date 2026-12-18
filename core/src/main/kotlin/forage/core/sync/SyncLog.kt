@@ -262,6 +262,13 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
         return parts.joinToString(" AND ") to table.key.indices.map { key.getOrElse(it) { JsonNull } }
     }
 
+    /**
+     * Whether this device itself changed something after change number [seq], not counting what
+     * arrived from other devices (they carry their origin; changes made here, none).
+     */
+    fun changedHereAfter(seq: Long): Boolean =
+        long("SELECT EXISTS (SELECT 1 FROM sync_row WHERE seq > $seq AND origin IS NULL)") == 1L
+
     private fun long(sql: String, vararg args: String): Long =
         driver.executeQuery(null, sql, { c -> c.next(); QueryResult.Value(c.getLong(0) ?: 0L) }, args.size) {
             args.forEachIndexed { i, a -> bindString(i, a) }

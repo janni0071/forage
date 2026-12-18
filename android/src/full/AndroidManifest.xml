@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Forage Full only: the private vault's site's video links from other apps open in the vault (unlocked
+     first), once allowed in Android's "Open by default" for Forage. Standard doesn't declare them. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="pornhub.com" />
+                <data android:host="*.pornhub.com" />
+                <data android:pathPrefix="/view_video.php" />
+                <data android:pathPrefix="/shorties/" />
+                <data android:pathPrefix="/embed/" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

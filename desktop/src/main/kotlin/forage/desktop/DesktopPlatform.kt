@@ -137,6 +137,10 @@ object DesktopPlatform : Platform {
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }.isSuccess ||
             runCatching { ProcessBuilder("xdg-open", url).start() }.isSuccess
 
+    override fun clipboardText(): String? = runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+    }.getOrNull()
+
     override fun share(title: String?, url: String): String? {
         java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(url), null)
         return "Link copied: paste it wherever you'd like to share it"

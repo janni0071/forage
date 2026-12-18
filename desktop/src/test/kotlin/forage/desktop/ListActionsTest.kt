@@ -32,6 +32,8 @@ class ListActionsTest {
         override fun search(query: String): List<VideoStub> = emptyList()
         override fun watchUrl(id: PlatformId) = ""
         override fun playback(id: PlatformId) = Playback(embedUrl = "https://example.invalid/$id")
+        override fun parseLink(text: String): PlatformId? =
+            if (Regex("[A-Za-z0-9_-]{11}").matches(text.trim())) PlatformId.youtube(text.trim()) else forage.core.YouTubeUrls.video(text)?.id
     }
     private val models = ArrayList<AppModel>()
 
@@ -103,5 +105,59 @@ class ListActionsTest {
         // Played a few seconds: it counts.
         m.notePosition(id, 6, 600)
         waitFor { id in m.library.watchedIds() }
+    }
+
+    @Test
+    fun `a video playing on a phone plays on in the background unless switched off, and says what it is`() {
+        val phone = object : Platform by DesktopPlatform {
+            override val isMobile = true
+            override val players = listOf(Player.IN_APP)
+        }
+        val m = model(phone)
+        m.choosePlayer(Player.IN_APP)
+        assertTrue(m.playsInBackground)
+        assertNull(m.nowPlaying())
+        val id = PlatformId.youtube("eeeeeeeeee1")
+        m.showVideo(id, "A video", channelName = "A Channel")
+        assertEquals("A video", m.nowPlaying()?.title)
+        assertEquals("A Channel", m.nowPlaying()?.creator)
+        m.settings.backgroundPlay = false
+        assertFalse(m.playsInBackground)
+    }
+
+    @Test
+    fun `links from elsewhere open their video, forage links too, and a copied one is offered once`() {
+        val m = model()
+        val rick = PlatformId.youtube("dQw4w9WgXcQ")
+        assertEquals(rick, m.linkedVideo("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals(rick, m.linkedVideo("https://youtu.be/dQw4w9WgXcQ?t=42"))
+        assertEquals(rick, m.linkedVideo("forage://https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ"))
+        assertEquals(rick, m.linkedVideo("forage://https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        // Some browsers fold the two slashes of a link inside another.
+        assertEquals(rick, m.linkedVideo("forage://https:/www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals(rick, m.linkedVideo("Watch this: https://m.youtube.com/watch?v=dQw4w9WgXcQ !"))
+        // Not links: an 11-letter word isn't taken for a video.
+        assertNull(m.linkedVideo("programming"))
+        assertNull(m.linkedVideo("https://example.com/watch?v=dQw4w9WgXcQ"))
+
+        assertNull(m.openLink("forage://https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ"))
+        assertEquals(rick, m.videoPage?.id)
+        assertEquals("That isn't a link to a video Forage can open", m.openLink("forage://nothing"))
+
+        // Copied elsewhere: offered once, not again for the same text, not for the video on screen.
+        m.closeVideo()
+        m.offerCopiedLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertEquals(rick, m.linkOffer?.id)
+        m.dismissLinkOffer()
+        m.offerCopiedLink("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertNull(m.linkOffer)
+        m.offerCopiedLink("Just some text")
+        assertNull(m.linkOffer)
+        m.offerCopiedLink("https://youtu.be/aaaaaaaaaa1")
+        m.openLinkOffer()
+        assertEquals(PlatformId.youtube("aaaaaaaaaa1"), m.videoPage?.id)
+        assertNull(m.linkOffer)
+        m.offerCopiedLink("https://www.youtube.com/watch?v=aaaaaaaaaa1&list=x")
+        assertNull(m.linkOffer)
     }
 }

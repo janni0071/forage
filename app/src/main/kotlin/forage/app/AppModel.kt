@@ -153,6 +153,9 @@ data class PickView(val pick: StoredPick, val feedback: Set<Feedback>, val isSho
  * A video on its own page. What the screen it was opened from knew about it shows at once; the
  * details (description, tags, related videos) follow from the cache or the platform.
  */
+/** A video as the phone's media controls show it: its title, who made it, and its picture. */
+data class NowPlaying(val title: String?, val creator: String?, val artwork: String?)
+
 data class VideoPage(
     val id: PlatformId,
     val title: String? = null,
@@ -1069,6 +1072,41 @@ class AppModel(
     }
 
     /**
+     * Whether a video playing in Forage's own player plays on with Forage out of sight (its sound,
+     * with controls in the notification and on the lock screen): the setting, the private vault's
+     * own (off unless switched on there).
+     */
+    val playsInBackground: Boolean get() = if (isPrivate) vaultBackgroundPlay else settings.backgroundPlay
+
+    /**
+     * The private vault's own background play, kept inside the vault (its database: a vault's
+     * settings are a copy made at unlocking and saved nowhere, so a choice there was gone at the
+     * next unlock). Off unless switched on.
+     */
+    var vaultBackgroundPlay by mutableStateOf(false)
+        private set
+
+    /** Background play on or off: the vault's own choice in the vault, the device's elsewhere. */
+    fun changeBackgroundPlay(on: Boolean) {
+        if (isPrivate) {
+            library.setPreference(VAULT_BACKGROUND_PLAY, if (on) "on" else "off")
+            vaultBackgroundPlay = on
+        } else {
+            settings.backgroundPlay = on
+        }
+    }
+
+    /**
+     * What the phone's media controls show for the video playing here: in the private vault only
+     * that it's the vault, never what (the lock screen shows it to anyone).
+     */
+    fun nowPlaying(): NowPlaying? {
+        val page = videoStack.lastOrNull { it.playing } ?: return null
+        if (isPrivate) return NowPlaying("Private vault", "Forage", null)
+        return NowPlaying(page.shownTitle, page.shownChannelName, source.thumbnailUrl(page.id, large = true))
+    }
+
+    /**
      * Opening a video starts it, as on YouTube, where Forage plays videos itself (the phone's own
      * player): lists need no Play button. Elsewhere (mpv, the browser: another window) its page opens
      * and Play there starts it.
@@ -1398,7 +1436,7 @@ class AppModel(
         updateStatus = "Looking for a new version…"
         launchQuiet {
             val found = try {
-                fetchLatestRelease()?.let { Updates.newer(it, FORAGE_VERSION) { v -> Edition.releaseFile(v, platform.isMobile) } }
+                fetchLatestRelease()?.let { Updates.newer(it, FORAGE_VERSION) { v -> Edition.releaseFile(v, platform.isMobile, windows = "win" in System.getProperty("os.name").lowercase()) } }
             } catch (e: Exception) {
                 updateStatus = "Couldn't look for a new version (${e.message ?: e.javaClass.simpleName})"
                 return@launchQuiet
@@ -1637,6 +1675,7 @@ class AppModel(
             loadVaultYouTube()
             describeCatalogue()
             blockAds = library.preference(BLOCK_ADS) != "off"
+            vaultBackgroundPlay = library.preference(VAULT_BACKGROUND_PLAY) == "on"
             AdBlocking.enabled = blockAds
         }
     }
@@ -1954,6 +1993,106 @@ class AppModel(
      * Adds videos by their links (SPEC, Manual add), one or several separated by spaces or lines:
      * fetches their details and likes them. Returns why the text wasn't accepted, or null.
      */
+    /**
+     * A link opened from elsewhere (another app's YouTube link, a forage:// link from the browser, a
+     * copied link): its video's page, playing where Forage plays videos itself. Says why not, or null.
+     */
+    fun openLink(text: String): String? {
+        val id = linkedVideo(text) ?: return "That isn't a link to a video Forage can open"
+        profileDialog = null
+        profileMenuOpen = false
+        settingsOpen = false
+        // The video first, even on a first start: the welcome steps aside, without counting as seen.
+        welcome = null
+        welcomeOpenedAt = null
+        showVideo(id)
+        return null
+    }
+
+    /**
+     * A link from elsewhere, opened where it belongs: a link of the vault's own site (Full) only ever
+     * in the private vault (unlocked first if it isn't: the dialog asks, then it opens); any other
+     * in the library on screen. Says why not, or null. On the main library's model.
+     */
+    fun openLinkAnywhere(text: String): String? {
+        privateModel?.let { vault -> return vault.openLink(text) }
+        val site = vaultSite
+        val siteLink = site != null && offersPrivateVault && linkWords(text).any { site.parseLink(it) != null }
+        if (!siteLink) return openLink(text)
+        // Kept until the vault opens (or its dialog is closed), then opened there.
+        pendingVaultLink = text
+        privateError = null
+        settingsOpen = false
+        profileMenuOpen = false
+        profileDialog = ProfileDialog.PRIVATE
+        return null
+    }
+
+    /** A link of the vault's site waiting for the vault to be unlocked (see [openLinkAnywhere]). */
+    var pendingVaultLink by mutableStateOf<String?>(null)
+
+    /** [text]'s words as links: those inside forage:// links taken out. */
+    private fun linkWords(text: String): List<String> =
+        text.trim().split(Regex("\\s+")).map { word ->
+            if (word.startsWith("forage:", ignoreCase = true)) {
+                word.substringAfter(':').removePrefix("//").let { rest ->
+                    if (rest.startsWith("http%3A", ignoreCase = true) || rest.startsWith("https%3A", ignoreCase = true)) {
+                        runCatching { java.net.URLDecoder.decode(rest, Charsets.UTF_8) }.getOrNull() ?: rest
+                    } else rest.replaceFirst(Regex("^(https?):/(?!/)"), "$1://")
+                }
+            } else word
+        }
+
+    /**
+     * The video [text] links to: a link on a platform Forage knows, also inside a forage:// link
+     * (`forage://https://…`, or with the link encoded, as a browser button sends it); null if none.
+     */
+    fun linkedVideo(text: String): PlatformId? =
+        linkWords(text).firstNotNullOfOrNull { word ->
+            // Only what looks like a link: a bare video ID is any 11-letter word ("programming").
+            if ('/' !in word && ':' !in word) null else source.parseLink(word)
+        }
+
+    /** A video link found on the clipboard, offered for opening (in the status area, with Open). */
+    class LinkOffer(val id: PlatformId, val text: String)
+
+    var linkOffer by mutableStateOf<LinkOffer?>(null)
+        private set
+    private var lastClipboard: String? = null
+    private var linkOfferJob: CoroutineJob? = null
+
+    /**
+     * The clipboard as Forage comes to the front (a computer: copy a YouTube link anywhere, switch
+     * to Forage): a video link there is offered once, for a while; the same text never again.
+     */
+    fun offerCopiedLink(clipboard: String?) {
+        val text = clipboard?.trim()?.takeIf { it.isNotEmpty() && it.length <= 2000 } ?: return
+        if (text == lastClipboard) return
+        lastClipboard = text
+        val id = linkedVideo(text) ?: return
+        if (videoPage?.id == id) return
+        val title = cache.video(id)?.metadata?.title ?: library.video(id)?.title
+        val offer = LinkOffer(id, if (title != null) "Open the copied \"${title.take(60)}\"?" else "Open the copied video link?")
+        linkOffer = offer
+        linkOfferJob?.cancel()
+        linkOfferJob = ownScope.launch {
+            delay(LINK_OFFER_SECONDS * 1000)
+            if (linkOffer === offer) linkOffer = null
+        }
+    }
+
+    /** Opens the offered video. */
+    fun openLinkOffer() {
+        val offer = linkOffer ?: return
+        linkOffer = null
+        welcome = null
+        showVideo(offer.id)
+    }
+
+    fun dismissLinkOffer() {
+        linkOffer = null
+    }
+
     fun addByLink(text: String): String? {
         val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return "Paste a link first"
@@ -3170,10 +3309,18 @@ class AppModel(
      * Unlocks the private vault for [pin], or with [create] makes one (opening it instead if that
      * PIN has one already). The PIN is wiped from memory afterwards.
      */
-    fun unlockPrivate(pin: CharArray, create: Boolean): CoroutineJob? {
+    fun unlockPrivate(
+        pin: CharArray,
+        create: Boolean,
+        /** Keep the PIN for unlocking with a fingerprint next time, once it has opened the vault. */
+        rememberFingerprint: Boolean = false,
+        /** The PIN came from the fingerprint: if it no longer opens anything, it's forgotten. */
+        fromFingerprint: Boolean = false,
+    ): CoroutineJob? {
         if (!offersPrivateVault || privateBusy) return null
         privateError = null
         privateBusy = true
+        val keep = if (rememberFingerprint && platform.fingerprint != null) pin.copyOf() else null
         return scope.launch {
             try {
                 val opened = withContext(Dispatchers.IO) {
@@ -3191,8 +3338,22 @@ class AppModel(
                     }
                 }
                 if (opened == null) {
-                    privateError = "Nothing unlocks with that PIN"
+                    keep?.fill('\u0000')
+                    if (fromFingerprint) {
+                        // The PIN changed, or the vault went: the kept one is no use any more.
+                        platform.fingerprint?.disable()
+                        privateError = "The fingerprint's PIN doesn't unlock anything now: enter the PIN"
+                    } else {
+                        privateError = "Nothing unlocks with that PIN"
+                    }
                 } else {
+                    // Asked to: the fingerprint confirms, and the PIN is kept for it.
+                    keep?.let { pinToKeep ->
+                        platform.fingerprint?.enable(pinToKeep) { kept, problem ->
+                            pinToKeep.fill('\u0000')
+                            message = if (kept) "Your fingerprint unlocks this vault from now on" else problem
+                        }
+                    }
                     opened.onLock = { lockPrivate() }
                     opened.reload()
                     // A vault just made: its own welcome (a PIN that opened an existing one finds it filled).
@@ -3201,6 +3362,11 @@ class AppModel(
                     }
                     opened.sync?.start()
                     privateModel = opened
+                    // Unlocked for a link of the vault's site: it opens there now.
+                    pendingVaultLink?.let { link ->
+                        pendingVaultLink = null
+                        opened.openLink(link)?.let { problem -> opened.message = problem }
+                    }
                     profileDialog = null
                     profileMenuOpen = false
                 }
@@ -3217,6 +3383,17 @@ class AppModel(
     }
 
     /** Locks the private vault: it disappears at once, then finishes saving in the background. */
+    /** The vault opens with a fingerprint, where one is set up for it: asks for it, then unlocks with the kept PIN. */
+    fun unlockWithFingerprint() {
+        val fingerprint = platform.fingerprint?.takeIf { it.enabled } ?: return
+        if (privateBusy) return
+        privateError = null
+        fingerprint.unlock { pin, problem ->
+            if (pin != null) unlockPrivate(pin, create = false, fromFingerprint = true)
+            else if (problem != null) privateError = problem
+        }
+    }
+
     fun lockPrivate(): CoroutineJob? {
         val open = privateModel ?: return null
         privateModel = null
@@ -3251,6 +3428,7 @@ class AppModel(
         private const val SEARCH_PLATFORM = "search.platform"
         private const val DISCOVER_PLATFORM = "discover.platform"
         private const val BLOCK_ADS = "player.blockAds"
+        private const val VAULT_BACKGROUND_PLAY = "player.background"
         private const val GUIDE_HIDDEN = "home.guideHidden"
         /** How many related videos a page shows where Forage finds them itself. */
         private const val RELATED_COUNT = 20
@@ -3262,6 +3440,9 @@ class AppModel(
 
         /** A video started by opening it counts as watched once it has played this long (an accidental tap doesn't). */
         const val OPENED_COUNTS_AFTER_SECONDS = 5L
+
+        /** How long a copied link stays offered. */
+        const val LINK_OFFER_SECONDS = 12L
 
         /** How long a removal waits for Undo. */
         const val UNDO_SECONDS = 5L

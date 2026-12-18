@@ -181,6 +181,9 @@ def draw_kotlin(path):
 
 if __name__ == "__main__":
     draw_png(sys.argv[1])
+    # Windows' icon (the installer, the Start menu, the taskbar), from the same picture, at its usual sizes.
+    if sys.argv[1].endswith(".png"):
+        Image.open(sys.argv[1]).save(sys.argv[1][:-4] + ".ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     if len(sys.argv) > 2:
         draw_vector(sys.argv[2])
     if len(sys.argv) > 3:

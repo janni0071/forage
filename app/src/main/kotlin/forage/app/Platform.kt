@@ -71,6 +71,15 @@ interface Platform {
      */
     fun share(title: String?, url: String): String?
 
+    /** The text on the clipboard, for offering a copied video link (a computer); null where it isn't read. */
+    fun clipboardText(): String? = null
+
+    /** Opening YouTube links from other apps in Forage, where the system lets the user choose that (Android); null elsewhere. */
+    val linkOpening: LinkOpening? get() = null
+
+    /** Unlocking the private vault with a fingerprint (or face), where the device can; null where it can't. */
+    val fingerprint: FingerprintUnlock? get() = null
+
     /** The interface size to use when the user hasn't chosen one. */
     fun automaticUiScale(): Float
 
@@ -155,3 +164,42 @@ data class PlayerPart(
     /** Installing it in a terminal instead. */
     val command: String?,
 )
+
+/**
+ * The private vault's PIN kept on this device for unlocking it with a fingerprint: encrypted with a
+ * key in the device's secure hardware that only a strong fingerprint or face unlock releases, and
+ * that the device voids when fingerprints are added or changed. Only once switched on; its being on
+ * shows a vault exists, which the vault otherwise never does.
+ */
+interface FingerprintUnlock {
+    /** The device has a strong fingerprint (or face) unlock set up. */
+    val available: Boolean
+
+    /** A PIN is kept for it on this device. */
+    val enabled: Boolean
+
+    /** Keeps [pin] once the fingerprint confirms; [then] with null when kept, else why not (null too when cancelled: see [kept]). */
+    fun enable(pin: CharArray, then: (kept: Boolean, problem: String?) -> Unit)
+
+    /** Asks for the fingerprint, then hands over the kept PIN; null with why (or null when cancelled). */
+    fun unlock(then: (pin: CharArray?, problem: String?) -> Unit)
+
+    /** Forgets the kept PIN and its key. */
+    fun disable()
+}
+
+/**
+ * Links from other apps opening in Forage, as the system allows it: on Android only once the user
+ * adds them in "Open by default" for Forage (YouTube's own app is the only one Android lets claim
+ * YouTube's links by itself).
+ */
+interface LinkOpening {
+    /** The addresses Forage takes links for, e.g. youtube.com and youtu.be. */
+    val hosts: List<String>
+
+    /** Those the system opens in Forage now: none until allowed. Asks the system each time. */
+    fun openedHere(): Set<String>
+
+    /** The system's page for allowing it. */
+    fun openSettings()
+}

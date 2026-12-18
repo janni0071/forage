@@ -151,6 +151,12 @@ class PrivateVaultTest {
         val vault = assertNotNull(model.privateModel, model.privateError)
         // Created just now: its own welcome, from its first step.
         assertEquals(forage.app.WelcomeStep.VAULT_HELLO, vault.welcome)
+        // Background play is the vault's own choice, off until switched on; the lock screen never says what plays.
+        assertEquals(false, vault.playsInBackground)
+        assertEquals(null, vault.nowPlaying())
+        vault.changeBackgroundPlay(true)
+        assertEquals(true, vault.playsInBackground)
+        assertEquals(true, model.settings.backgroundPlay)
         vault.welcomeTo(forage.app.WelcomeStep.VAULT_PLATFORMS)
         vault.back()
         assertEquals(forage.app.WelcomeStep.VAULT_LOOK, vault.welcome)
@@ -172,6 +178,8 @@ class PrivateVaultTest {
         unlock("quiet harbour lantern")
         val again = assertNotNull(model.privateModel, model.privateError)
         assertEquals(null, again.welcome)
+        // The vault's background play is kept inside it, through locking and unlocking.
+        assertEquals(true, again.playsInBackground)
         assertEquals(true, again.vaultYouTube)
         assertEquals("youtube", again.searchPlatform)
         assertEquals("pornhub", again.discoverPlatform)
@@ -305,6 +313,36 @@ class PrivateVaultTest {
         assertEquals("https://img.example/aaaa1111bb.jpg", vault.portraitThumbnailUrl(ids[0]))
         // The main library has none.
         assertTrue(model.siteShortsShown.isEmpty())
+    }
+
+    @Test
+    fun `a link of the vault's site only ever opens in the vault, unlocked first`() {
+        unlock("site link vault", create = true)
+        lock()
+        val link = "https://de.pornhub.com/view_video.php?viewkey=ph5f1234abcd"
+        // Locked: the vault's dialog asks first; nothing opens in the main library.
+        assertNull(model.openLinkAnywhere(link))
+        assertEquals(forage.app.ProfileDialog.PRIVATE, model.profileDialog)
+        assertEquals(link, model.pendingVaultLink)
+        assertNull(model.videoPage)
+        // Nor is a copied one offered there.
+        model.offerCopiedLink(link)
+        assertNull(model.linkOffer)
+        // Unlocked: it opens in the vault.
+        unlock("site link vault")
+        val vault = assertNotNull(model.privateModel, model.privateError)
+        assertEquals(PlatformId("pornhub", "ph5f1234abcd"), vault.videoPage?.id)
+        assertNull(model.pendingVaultLink)
+        // While it's unlocked, links go straight in, through forage:// too.
+        vault.closeVideo()
+        assertNull(model.openLinkAnywhere("forage://https%3A%2F%2Fwww.pornhub.com%2Fshorties%2F680907ea22b56"))
+        assertEquals(PlatformId("pornhub", "680907ea22b56"), vault.videoPage?.id)
+        lock()
+        // Closing the dialog drops the waiting link.
+        model.openLinkAnywhere(link)
+        model.profileDialog = null
+        model.pendingVaultLink = null
+        assertNull(model.videoPage)
     }
 
     private companion object {

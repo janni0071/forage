@@ -248,7 +248,35 @@ private fun PlaybackPage(model: AppModel) {
                 Hint("FreeTube plays YouTube only: ${site.name} videos open in the browser. mpv plays both, without the website.")
             }
             MpvSetupCard(model)
+            // On a phone, Forage's own player can go on with Forage out of sight; never in the private vault.
+            if (model.platform.isMobile && Player.IN_APP in model.platform.players && model.player == Player.IN_APP) {
+                var background by remember { mutableStateOf(model.playsInBackground) }
+                Spacer(Modifier.height(16.dp))
+                SwitchRow(
+                    title = "Keep playing in the background",
+                    text = if (model.isPrivate) {
+                        "Leaving Forage or turning the screen off, the video's sound carries on. The notification and the lock screen " +
+                            "only say \"Private vault\", never what's playing. Off unless switched on, for this vault only."
+                    } else {
+                        "Leaving Forage or turning the screen off, the video's sound carries on, with play, pause and seek in the " +
+                            "notification and on the lock screen; the picture comes back when you return."
+                    },
+                    checked = background,
+                ) {
+                    background = it
+                    model.changeBackgroundPlay(it)
+                }
+            }
         }
+        // YouTube links from other apps: Android opens them in Forage once allowed there; on a
+        // computer a button in the browser's bookmarks hands the page on screen to Forage.
+        // In the vault (Full), its own site's links instead, which only ever open in the vault.
+        model.platform.linkOpening?.let { links ->
+            val site = model.vaultSite
+            if (!model.isPrivate) LinkOpeningCard(links, "YouTube", links.hosts)
+            else if (site != null && site.linkHosts.isNotEmpty()) LinkOpeningCard(links, site.name, site.linkHosts, intoVault = true)
+        }
+        if (!model.platform.isMobile) BrowserButtonCard()
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
         if (model.isPrivate && model.vaultSite != null && Player.IN_APP in model.platform.players) {
@@ -372,6 +400,23 @@ private fun PrivacyPage(model: AppModel) {
     val c = MaterialTheme.colorScheme
     val compact = LocalCompact.current
     Column {
+        // In the private vault, on a device with a fingerprint: whether it unlocks the vault.
+        val fingerprint = model.platform.fingerprint
+        if (model.isPrivate && fingerprint != null && (fingerprint.available || fingerprint.enabled)) {
+            Section("Unlocking", null)
+            if (fingerprint.enabled) {
+                SwitchRow(
+                    title = "Unlock with fingerprint",
+                    text = "The PIN is kept on this phone, encrypted with a key only your fingerprint releases (and that adding or " +
+                        "changing fingerprints voids). Its being on shows this phone has a vault. Off forgets it; the PIN still works.",
+                    checked = true,
+                    onChange = { if (!it) { fingerprint.disable(); model.message = "The vault unlocks with its PIN only again" } },
+                )
+            } else {
+                Hint("To unlock this vault with your fingerprint, tick \"Unlock with fingerprint next time\" when you next enter its PIN.")
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         Section("Thumbnails", null)
         SwitchRow(
             title = "Show thumbnails",
@@ -638,6 +683,92 @@ private fun <T> Segmented(options: List<Triple<T, String, ImageVector?>>, select
             }
         }
     }
+}
+
+/** The browser's "Open in Forage" button: a bookmark whose address hands the page on screen to Forage (forage://). */
+const val OPEN_IN_FORAGE_BOOKMARK = "javascript:location.href='forage://'+encodeURIComponent(location.href)"
+
+/**
+ * How to open YouTube's videos from the browser in Forage: a bookmark to make (a computer can't
+ * have Forage take only YouTube's links; the browser keeps them), its address to copy.
+ */
+@Composable
+private fun BrowserButtonCard() {
+    val c = MaterialTheme.colorScheme
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    Section("Open in Forage from the browser", null)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(16.dp)) {
+        Text(
+            "A button in your browser's bookmarks bar opens the YouTube video you're looking at in Forage. Make a bookmark " +
+                "(right-click the bookmarks bar, Add bookmark), name it \"Open in Forage\" and paste this as its address:",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+        )
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                OPEN_IN_FORAGE_BOOKMARK,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.surfaceContainerHighest).padding(10.dp),
+            )
+        }
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(OPEN_IN_FORAGE_BOOKMARK)); copied = true }, shape = RoundedCornerShape(12.dp)) {
+                Text(if (copied) "Copied" else "Copy")
+            }
+        }
+        Text(
+            "The first time, the browser asks whether to open Forage: allow it, and tick \"always\". Forage also offers a " +
+                "YouTube link you copied when you switch to it.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/**
+ * Whether Android opens YouTube links from other apps in Forage, and a way to its page for allowing
+ * it (asked again every few seconds, so coming back from it shows the change).
+ */
+@Composable
+private fun LinkOpeningCard(links: forage.app.LinkOpening, siteName: String, hosts: List<String>, intoVault: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    var openedAll by remember { mutableStateOf(links.openedHere()) }
+    LaunchedEffect(links) {
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            openedAll = links.openedHere()
+        }
+    }
+    val opened = openedAll.filter { it in hosts }.toSet()
+    val all = opened.containsAll(hosts)
+    Section("$siteName links", null)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(16.dp)) {
+        val where = if (intoVault) "in this vault" else "here"
+        Text(
+            when {
+                all -> "$siteName links from other apps open $where"
+                opened.isEmpty() -> "Open $siteName links from other apps $where"
+                else -> "Some $siteName links open $where"
+            },
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            when {
+                all -> "Video links in messages, mail and browsers open in Forage and play" +
+                    (if (intoVault) ", in the vault only: when it's locked, it asks to be unlocked first." else ".") + " To change it, use Android's settings."
+                else -> (if (intoVault) "Its video links would open in the vault only, unlocked first when it's locked. Android's settings for Forage list these " +
+                    "addresses whether or not this is on. " else "Android lets only the $siteName app open them by itself. ") +
+                    "In Android's settings for Forage, under \"Open by default\", turn on opening supported links and add the $siteName ones " +
+                    "(${hosts.joinToString(", ")})" +
+                    (if (opened.isNotEmpty()) ": ${hosts.filter { it !in opened }.joinToString(", ")} still missing." else ".")
+            },
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+        )
+        OutlinedButton(onClick = links::openSettings, shape = RoundedCornerShape(12.dp), modifier = Modifier.padding(top = 10.dp)) {
+            Text(if (all) "Android settings" else "Set up in Android settings")
+        }
+    }
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable

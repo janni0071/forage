@@ -31,6 +31,9 @@ class ForageApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // ONNX Runtime (the recommendation model) reports to Microsoft unless told not to before it
+        // loads: Forage sends nothing anywhere but to the sites it reads.
+        runCatching { android.system.Os.setenv("ORT_DISABLE_TELEMETRY", "1", true) }
         platform = AndroidPlatform(this)
         open()
     }

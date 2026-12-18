@@ -90,6 +90,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    // Background play: the player in a media service, with controls in the notification and on the lock screen.
+    implementation(libs.media3.session)
     implementation(libs.androidx.webkit)
 }
 

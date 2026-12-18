@@ -532,8 +532,12 @@ class SyncController(
         if (trouble != null || manual || problem?.contains("older Forage") != true) problem = trouble
         // Looking for a device that moved may have come across two going by one identity.
         noteTwins()
-        // What arrived counts as sent: it came from there.
-        if (trouble == null) sentUpTo = maxOf(sentUpTo, withContext(io) { log.counter })
+        // What arrived counts as sent (it came from there), but not what was changed here while this
+        // round ran: counting that as sent too left it waiting for the next round a minute later.
+        if (trouble == null) {
+            val before = sentUpTo
+            withContext(io) { if (!log.changedHereAfter(before)) sentUpTo = maxOf(before, log.counter) }
+        }
         if (arrived > 0) refresh()
         trouble == null
     }

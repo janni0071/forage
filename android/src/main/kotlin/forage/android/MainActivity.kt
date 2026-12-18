@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.provider.Settings
 import android.view.OrientationEventListener
+import android.content.Intent
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -107,12 +108,19 @@ class MainActivity : ComponentActivity() {
     }.getOrNull()
 
     /** Forage's own player, kept by the activity so the page and full screen share it. */
-    private val videos by lazy { AndroidVideoSurface(this) }
+    private val videos by lazy {
+        AndroidVideoSurface(this).apply {
+            // The model on screen: the private vault's while it's unlocked, which never plays in the background.
+            playsInBackground = { app.model?.let { it.privateModel ?: it }?.playsInBackground == true }
+            nowPlaying = { app.model?.let { it.privateModel ?: it }?.nowPlaying() }
+        }
+    }
 
     override fun onDestroy() {
         if (isFinishing) {
             app.platform.picker = null
             app.platform.saver = null
+            if (app.platform.activity?.get() === this) app.platform.activity = null
             videos.release()
         }
         super.onDestroy()
@@ -201,10 +209,29 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /**
+     * A link from another app (a YouTube video, once Android lets Forage open them; in Full, the
+     * vault's site's too): its page, where it belongs ([AppModel.openLinkAnywhere]). Each only once.
+     */
+    private fun openLink(intent: Intent?) {
+        val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        intent.data = null
+        val model = app.model ?: return
+        // The vault's site's links only ever in the vault (unlocked first); others in the library on screen.
+        model.openLinkAnywhere(link)?.let { problem -> (model.privateModel ?: model).message = problem }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openLink(intent)
         sideways = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        app.platform.activity = java.lang.ref.WeakReference(this)
         app.platform.picker = { mimeTypes, then ->
             picked = then
             pickFile.launch(mimeTypes)

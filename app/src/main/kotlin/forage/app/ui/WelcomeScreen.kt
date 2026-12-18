@@ -123,7 +123,7 @@ fun WelcomeScreen(model: AppModel, step: WelcomeStep, onImport: () -> Unit, chro
 private fun ColumnScope.Hello(model: AppModel) {
     val c = MaterialTheme.colorScheme
     Box(Modifier.size(64.dp).clip(CircleShape).background(Accent.pastelPink), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Accent.onAccent, modifier = Modifier.size(32.dp))
+        Icon(ForageMark, contentDescription = null, tint = Accent.onAccent, modifier = Modifier.size(34.dp))
     }
     Title("Welcome to Forage", top = 20.dp)
     Lead("YouTube on your terms: no account, no feed pulling you along.")

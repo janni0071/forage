@@ -47,6 +47,23 @@ class SyncLogTest {
     private fun pair(): Pair<Device, Device> = (Device() to Device()).also { (a, b) -> a.log.start(); b.log.start() }
 
     @Test
+    fun `what arrived doesn't count as changed here, what was changed here does`() {
+        val (a, b) = pair()
+        val start = a.log.counter
+        assertEquals(false, a.log.changedHereAfter(start))
+        // Arrived from b: a's log moves on, but nothing was changed on a.
+        b.library.saveForLater(x)
+        sync(a, b)
+        assertTrue(a.log.counter > start)
+        assertEquals(false, a.log.changedHereAfter(start))
+        // Changed on a itself (as while a sync round runs): it still has to be sent.
+        val afterArrival = a.log.counter
+        a.library.saveForLater(y)
+        assertEquals(true, a.log.changedHereAfter(start))
+        assertEquals(true, a.log.changedHereAfter(afterArrival))
+    }
+
+    @Test
     fun `likes, the queue, positions and subscriptions reach the other device`() {
         val (phone, laptop) = pair()
         phone.profiles.like(phone.profiles.profile(), x)

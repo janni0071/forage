@@ -43,6 +43,20 @@ import forage.app.ui.VideoSurface
 import forage.core.source.Playback
 
 /**
+ * A web view that can be kept believing its window is in sight: the web view pauses a page's
+ * video as soon as its window is hidden (Forage in the background, the screen locked), which
+ * background play mustn't let happen. [keepVisible] whenever background play is on (Forage then
+ * pauses the video itself when it shouldn't play on); otherwise as any web view.
+ */
+class KeptWebView(context: android.content.Context) : WebView(context) {
+    var keepVisible = false
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(if (keepVisible) View.VISIBLE else visibility)
+    }
+}
+
+/**
  * Forage's own player on Android: ExoPlayer for streams (YouTube's video and audio, played
  * together), a web view for pages made for embedding (Pornhub's), with the site's own controls.
  *
@@ -53,8 +67,11 @@ import forage.core.source.Playback
 class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     private var exo: ExoPlayer? = null
     private var exoPlays: Playback? = null
-    private var web: WebView? = null
+    private var web: KeptWebView? = null
     private var webPlays: Playback? = null
+
+    /** The embedded page's video as Android's media session, while it plays on in the background. */
+    private var embeddedPlayer: EmbeddedPlayer? = null
 
     /** The embedded page's own full-screen view, while it shows one. */
     private var pageFullscreen by mutableStateOf<View?>(null)
@@ -88,6 +105,15 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             if (exo != null || web != null) main.postDelayed(this, POSITION_EVERY_MS)
         }
     }
+
+    /**
+     * Whether a stream plays on with Forage out of sight (background play): asked as it goes out of
+     * sight. Never in the private vault; set by the activity, from the setting.
+     */
+    var playsInBackground: () -> Boolean = { false }
+
+    /** What the phone's media controls show for the video playing (title, creator, picture); null shows none. */
+    var nowPlaying: () -> forage.app.NowPlaying? = { null }
 
     private var shownBy = 0
     private val main = Handler(Looper.getMainLooper())
@@ -179,13 +205,26 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it.url))
                 .setMimeType(it.mimeType).setLanguage(it.language).setLabel(it.label).build()
         }
-        val video = if (subtitles.isEmpty()) streams.createMediaSource(MediaItem.fromUri(playback.videoUrl!!))
-        else androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http)
-            .createMediaSource(MediaItem.Builder().setUri(playback.videoUrl!!).setSubtitleConfigurations(subtitles).build())
+        // The title, creator and picture the notification and lock screen show while it plays in the background.
+        val about = nowPlaying()
+        val item = MediaItem.Builder().setUri(playback.videoUrl!!).apply {
+            if (about != null) {
+                setMediaMetadata(
+                    androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(about.title).setArtist(about.creator)
+                        .apply { about.artwork?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                        .build()
+                )
+            }
+        }
+        val video = if (subtitles.isEmpty()) streams.createMediaSource(item.build())
+        else androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http).createMediaSource(item.setSubtitleConfigurations(subtitles).build())
         val source = playback.audioUrl?.let { MergingMediaSource(video, streams.createMediaSource(MediaItem.fromUri(it))) } ?: video
         val player = ExoPlayer.Builder(activity).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             setHandleAudioBecomingNoisy(true)
+            // Keeps the phone awake enough to go on loading while it plays with the screen off.
+            setWakeMode(C.WAKE_MODE_NETWORK)
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     problem("The stream didn't play (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})")
@@ -216,6 +255,9 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         }
         exo = player
         exoPlays = playback
+        // Android's media session: its controls in the notification and on the lock screen, and
+        // what keeps it playing with Forage out of sight. Not in the private vault.
+        if (playsInBackground()) PlaybackService.show(activity, titled(player))
         startTicking()
         return player
     }
@@ -267,6 +309,9 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     @Composable
     private fun Embedded(playback: Playback, fullscreen: Boolean, modifier: Modifier) {
         val view = embeddedPage(playback)
+        // Kept "in sight" all along where it may play on: the window can be hidden a moment before
+        // Forage hears it's going out of sight, and the web view would pause the video right then.
+        view.keepVisible = playsInBackground()
         Box(modifier) {
             AndroidView({ FrameLayout(it).apply { setBackgroundColor(Color.BLACK) } }, Modifier.fillMaxSize(), update = { it.holdOnly(view) }, onRelease = { it.removeAllViews() })
             embedState?.let { state ->
@@ -319,7 +364,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun embeddedPage(playback: Playback): WebView {
+    private fun embeddedPage(playback: Playback): KeptWebView {
         web?.let { if (webPlays == playback) return it }
         releaseEmbedded()
         val url = playback.embedUrl!!
@@ -328,7 +373,7 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         embeddedShape = shape
         val resumeAt = startAt
         val length = expected
-        val view = WebView(activity).apply {
+        val view = KeptWebView(activity).apply {
             keepScreenOn = true
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
@@ -353,7 +398,10 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
                 // where it was left off.
                 override fun onPageFinished(view: WebView, url: String) {
                     if (url == "about:blank") return
-                    if (!startScriptSupported) view.evaluateJavascript(FULLSCREEN, null)
+                    if (!startScriptSupported) {
+                        view.evaluateJavascript(FULLSCREEN, null)
+                        view.evaluateJavascript(STAYS_VISIBLE, null)
+                    }
                     main.postDelayed({ tapToStart(view, 0) }, 1200)
                     main.postDelayed({ takeOver(view, length, 0) }, 1500)
                     main.postDelayed({ checkShape(view, 0) }, 1500)
@@ -369,7 +417,10 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             // inside an app can't give well; the script hands the request to Forage's own.
             addJavascriptInterface(FullscreenBridge(), "ForageFullscreen")
             addJavascriptInterface(VideoBridge(), "ForageVideo")
-            if (startScriptSupported) WebViewCompat.addDocumentStartJavaScript(this, FULLSCREEN, setOf("*"))
+            if (startScriptSupported) {
+                WebViewCompat.addDocumentStartJavaScript(this, FULLSCREEN, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(this, STAYS_VISIBLE, setOf("*"))
+            }
             loadUrl(url)
         }
         web = view
@@ -384,7 +435,12 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     private inner class VideoBridge {
         @JavascriptInterface
         fun state(seconds: Double, duration: Double, paused: Boolean) {
-            main.post { if (web != null) embedState = EmbedState(seconds, duration, paused) }
+            main.post {
+                if (web != null) {
+                    embedState = EmbedState(seconds, duration, paused)
+                    embeddedPlayer?.state = EmbedState(seconds, duration, paused)
+                }
+            }
         }
     }
 
@@ -441,14 +497,58 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
     }
 
     /** Forage went to the background: the video waits, and where it is is noted. */
+    /**
+     * Forage out of sight (another app, the screen off): an embedded page pauses, and so does a
+     * stream, unless it plays on in the background ([playsInBackground]), its sound only: the
+     * picture isn't fetched meanwhile, which saves data and battery.
+     */
     fun pause() {
-        exo?.pause()
+        val player = exo
+        if (player != null && player.isPlaying && playsInBackground()) {
+            PlaybackService.show(activity, titled(player))
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        } else {
+            player?.pause()
+        }
         reportEmbedded()
-        web?.onPause()
+        val page = web
+        if (page != null && embedState?.paused == false && playsInBackground()) {
+            // The embedded page plays on (not paused, its timers running, its window still "in
+            // sight" to it), presented as the session.
+            PlaybackService.show(activity, embeddedSession(page))
+        } else if (page != null) {
+            // Not playing on: paused here, as the web view no longer does it by itself when kept in sight.
+            page.evaluateJavascript(PAUSE, null)
+            page.onPause()
+        }
     }
 
+    /** The embedded page as a media session player, its state as the page last said. */
+    private fun embeddedSession(page: WebView): EmbeddedPlayer {
+        embeddedPlayer?.let { return it }
+        val about = nowPlaying()
+        val metadata = androidx.media3.common.MediaMetadata.Builder().setTitle(about?.title).setArtist(about?.creator).build()
+        return EmbeddedPlayer(
+            Looper.getMainLooper(), metadata,
+            playPause = { page.evaluateJavascript(PLAY_PAUSE, null) },
+            seekTo = { seconds -> page.evaluateJavascript("(function(){var v=document.querySelector('video'); if (v) v.currentTime = $seconds;})()", null) },
+        ).also { player -> embedState?.let { player.state = it }; embeddedPlayer = player }
+    }
+
+    /** Back in sight: the picture comes back, where it played on; an embedded page's session ends. */
     fun resume() {
+        web?.let { it.keepVisible = playsInBackground() }
         web?.onResume()
+        exo?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build() }
+        endEmbeddedSession()
+    }
+
+    private fun endEmbeddedSession() {
+        val player = embeddedPlayer ?: return
+        embeddedPlayer = null
+        // Back to the stream's session if there's one playing; none otherwise.
+        PlaybackService.show(activity, exo?.takeIf { playsInBackground() }?.let(::titled))
+        player.release()
     }
 
     override fun release() {
@@ -458,14 +558,38 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
         releaseEmbedded()
     }
 
+    /**
+     * [player] as the media session shows it: with the video's title, creator and picture said
+     * outright (the notification showed none from the stream's own media item), the same wrapper
+     * for the same player.
+     */
+    private fun titled(player: ExoPlayer): Player {
+        sessionPlayer?.takeIf { it.wrappedPlayer === player }?.let { return it }
+        return object : androidx.media3.common.ForwardingPlayer(player) {
+            override fun getMediaMetadata(): androidx.media3.common.MediaMetadata {
+                val about = nowPlaying() ?: return super.getMediaMetadata()
+                return super.getMediaMetadata().buildUpon()
+                    .setTitle(about.title).setDisplayTitle(about.title).setArtist(about.creator)
+                    .apply { about.artwork?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+                    .build()
+            }
+        }.also { sessionPlayer = it }
+    }
+
+    private var sessionPlayer: androidx.media3.common.ForwardingPlayer? = null
+
     private fun releaseStream() {
         reportStream()
+        // Off the media session first: nothing to show in the notification any more.
+        if (exo != null) PlaybackService.show(activity, null)
+        sessionPlayer = null
         exo?.release()
         exo = null
         exoPlays = null
     }
 
     private fun releaseEmbedded() {
+        endEmbeddedSession()
         leavePageFullscreen()
         web?.let { view ->
             (view.parent as? ViewGroup)?.removeView(view)
@@ -578,6 +702,25 @@ class AndroidVideoSurface(private val activity: Activity) : VideoSurface {
             }
             return 'done';
         }"""
+
+        /**
+         * The page is told it's in sight even when it isn't (Forage in the background, playing on):
+         * some players pause themselves when the page is hidden.
+         */
+        const val STAYS_VISIBLE = """(function () {
+            if (window.__forageVisible) return;
+            window.__forageVisible = true;
+            try {
+                Object.defineProperty(document, 'hidden', { get: function () { return false; } });
+                Object.defineProperty(document, 'visibilityState', { get: function () { return 'visible'; } });
+                document.addEventListener('visibilitychange', function (e) { e.stopImmediatePropagation(); }, true);
+            } catch (e) {}
+        })()"""
+
+        const val PAUSE = """(function () {
+            var video = document.querySelector('video');
+            if (video && !video.paused) video.pause();
+        })()"""
 
         const val PLAY_PAUSE = """(function () {
             var video = document.querySelector('video');

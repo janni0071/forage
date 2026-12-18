@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import java.awt.GraphicsEnvironment
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import javax.swing.JFileChooser
 
@@ -54,9 +55,17 @@ fun dataDir(args: Array<String>): File {
 }
 
 fun main(args: Array<String>) {
+    // ONNX Runtime (the recommendation model) reports to Microsoft unless this is set before it loads.
+    ProcessEnvironment.set(forage.embedding.onnx.ORT_DISABLE_TELEMETRY, "1")
     // Before any window: the taskbar knows the window by this name.
     nameWindowClass()
     val dir = dataDir(args)
+    // Started with a link (forage://…, from the browser's button) or again from the menu while
+    // Forage runs: the running one shows itself and opens the link, and this one stops.
+    val link = args.firstOrNull { it.startsWith("forage:", ignoreCase = true) || it.startsWith("http", ignoreCase = true) }
+    if (SingleInstance.handOver(dir, link ?: SingleInstance.SHOW)) return
+    // On Windows, forage:// links (the browser's button) reach this Forage.
+    WindowsLinks.registerInBackground()
     MpvSetup.toolsDir = File(dir, "tools")
     MpvSetup.updateInBackground()
     // The window opens at a size that fits the interface size, read before anything is shown.
@@ -69,9 +78,30 @@ fun main(args: Array<String>) {
         val model = remember { DesktopModel(dir, scope) }
         LaunchedEffect(model) {
             model.reload()
+            // Started by a link: its video.
+            link?.let { model.openLinkAnywhere(it)?.let { problem -> model.message = problem } }
             model.sync?.start()
             model.backUpAutomatically()
             model.warmUp()
+        }
+        // Later starts hand over to this one: the window comes to the front and the link opens,
+        // in the library on screen (the private vault's while it's unlocked).
+        val shown = remember { arrayOfNulls<java.awt.Window>(1) }
+        androidx.compose.runtime.DisposableEffect(dir) {
+            val listening = SingleInstance.listen(dir) { message ->
+                scope.launch {
+                    shown[0]?.let { window ->
+                        (window as? java.awt.Frame)?.let { frame -> if (frame.extendedState and java.awt.Frame.ICONIFIED != 0) frame.extendedState = frame.extendedState and java.awt.Frame.ICONIFIED.inv() }
+                        window.toFront()
+                        window.requestFocus()
+                    }
+                    if (message != SingleInstance.SHOW) {
+                        // The vault's site's links only ever in the vault (unlocked first); others in the library on screen.
+                        model.openLinkAnywhere(message)?.let { problem -> (model.privateModel ?: model).message = problem }
+                    }
+                }
+            }
+            onDispose { listening?.close() }
         }
         // While the private vault is unlocked, it replaces the normal one on screen.
         val active = model.privateModel ?: model
@@ -99,11 +129,16 @@ fun main(args: Array<String>) {
             },
         ) {
             val frame = if (ownFrame) remember(window, windowState) { WindowFrame(window, windowState, close) } else null
+            shown[0] = window
             // Back from a player (mpv, the browser): the window getting focus again lets Forage ask about the video.
             val current by androidx.compose.runtime.rememberUpdatedState(active)
             androidx.compose.runtime.DisposableEffect(window) {
                 val listener = object : java.awt.event.WindowAdapter() {
-                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = current.cameBack()
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent?) {
+                        current.cameBack()
+                        // A video link copied elsewhere: offered once.
+                        current.offerCopiedLink(DesktopPlatform.clipboardText())
+                    }
                 }
                 window.addWindowFocusListener(listener)
                 onDispose { window.removeWindowFocusListener(listener) }

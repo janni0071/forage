@@ -52,6 +52,9 @@ compose.desktop {
         jvmArgs += listOf("-Xmx3g")
         // Lets Forage name its window after its menu entry, so the taskbar shows its icon and name (WindowClass.kt).
         jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // Java's foreign function interface (a preview in Java 21), for switching ONNX Runtime's
+        // telemetry off before it loads (ProcessEnvironment.kt).
+        jvmArgs += listOf("--enable-preview", "--enable-native-access=ALL-UNNAMED")
         buildTypes.release.proguard {
             configurationFiles.from(project.file("rules.pro"))
             obfuscate.set(false)
@@ -76,6 +79,21 @@ compose.desktop {
                 shortcut = true
                 menuGroup = "AudioVideo"
                 appCategory = "AudioVideo"
+            }
+            // Windows (a preview): an installer per user (no admin rights), in the Start menu, with
+            // its own upgrade code per version, so Standard and Full install side by side and
+            // each new release replaces its own. Built on Windows (packageMsi).
+            windows {
+                // Only when building there: the packaging tool takes this name for the Linux package's
+                // launcher and menu entry too (forage-full-Forage_Full.desktop), which Linux relies on.
+                if ("win" in System.getProperty("os.name").lowercase()) packageName = if (edition == "full") "Forage Full" else "Forage"
+                iconFile.set(project.file("icons/forage.ico"))
+                perUserInstall = true
+                shortcut = true
+                menu = true
+                menuGroup = "Forage"
+                dirChooser = false
+                upgradeUuid = if (edition == "full") "6b1f2d43-6d0e-4a8e-9a4f-3f6c7d8e9a01" else "2c9e4b17-8a3d-4f52-b6e1-7d0a9c3e5f12"
             }
         }
     }
@@ -198,7 +216,22 @@ tasks.register("packageReleaseDebFile") {
         // taskbar shows Forage's icon and name rather than Java's.
         val entry = work.resolve("opt/$debName/lib/$debName-Forage.desktop")
         check(entry.isFile) { "No menu entry at $entry" }
-        entry.writeText(entry.readText().trimEnd().lines().filterNot { it.startsWith("StartupWMClass=") }.joinToString("\n") + "\nStartupWMClass=$debName-Forage\n")
+        // The system learns at once that it takes forage:// links (the menu entry's MimeType).
+        val postinst = work.resolve("DEBIAN/postinst")
+        if (postinst.isFile) {
+            postinst.writeText(postinst.readText().replace(
+                Regex("(xdg-desktop-menu install [^\\n]*\\n)"),
+                "$1if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi\n",
+            ))
+        }
+        // It also takes forage:// links (the browser's "Open in Forage" button), handed to it as its argument.
+        entry.writeText(
+            entry.readText().trimEnd().lines()
+                .filterNot { it.startsWith("StartupWMClass=") || it.startsWith("MimeType=") }
+                // Started with ONNX Runtime's telemetry off from the outset (else Forage starts itself again so).
+                .map { if (it.startsWith("Exec=") && "%u" !in it) "Exec=env ORT_DISABLE_TELEMETRY=1 ${it.removePrefix("Exec=")} %u" else it }
+                .joinToString("\n") + "\nMimeType=x-scheme-handler/forage;\nStartupWMClass=$debName-Forage\n"
+        )
         out.get().asFile.parentFile.mkdirs()
         providers.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, out.get().asFile.path) }.result.get()
     }

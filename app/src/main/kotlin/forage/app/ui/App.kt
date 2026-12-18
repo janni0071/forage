@@ -481,9 +481,11 @@ private fun StatusToast(model: AppModel, modifier: Modifier) {
     val job = model.job
     // A video just taken off a list, with Undo for a few seconds.
     val removal = model.pendingRemoval
+    // A video link copied elsewhere, offered as Forage comes to the front (on a computer).
+    val offer = model.linkOffer.takeIf { job == null && removal == null }
     val text = job?.let { j ->
         listOfNotNull(j.label, j.total?.let { "${j.done} of $it" }, j.detail.takeIf { it.isNotBlank() }).joinToString(" · ")
-    } ?: removal?.text ?: model.message
+    } ?: removal?.text ?: offer?.text ?: model.message
     val background = model.background
     // Messages close themselves after a while: longer ones, and problems, stay a little longer.
     val message = model.message
@@ -527,6 +529,13 @@ private fun StatusToast(model: AppModel, modifier: Modifier) {
                 if (job == null && removal != null) {
                     TextButton(onClick = model::undoRemoval, colors = ButtonDefaults.textButtonColors(contentColor = c.inversePrimary)) {
                         Text("Undo", fontWeight = FontWeight.SemiBold)
+                    }
+                } else if (offer != null) {
+                    TextButton(onClick = model::openLinkOffer, colors = ButtonDefaults.textButtonColors(contentColor = c.inversePrimary)) {
+                        Text("Open", fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = model::dismissLinkOffer) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = c.inverseOnSurface, modifier = Modifier.size(18.dp))
                     }
                 } else if (job == null && text != null) {
                     IconButton(onClick = { model.message = null }) {
