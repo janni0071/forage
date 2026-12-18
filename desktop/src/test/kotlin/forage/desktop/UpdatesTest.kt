@@ -40,7 +40,7 @@ class UpdatesTest {
         // Each version gets its own file: Standard's and Full's APKs both end in .apk.
         assertEquals("https://example.org/forage.apk", Updates.newer(release("v99.0.0"), "0.21.0") { "forage-$it.apk" }!!.download)
         assertEquals("https://example.org/forage-full.apk", Updates.newer(release("v99.0.0"), "0.21.0") { "forage-full-$it.apk" }!!.download)
-        assertEquals("https://example.org/forage-full.deb", Updates.newer(release("v99.0.0"), "0.21.0", forage.app.Edition::releaseFile.let { f -> { v: String -> f(v, false) } })!!.download)
+        assertEquals("https://example.org/forage-full.deb", Updates.newer(release("v99.0.0"), "0.21.0", { v: String -> forage.app.Edition.releaseFile(v, false) })!!.download)
         assertNull(Updates.newer(release("v0.20.0"), "0.21.0", standardDeb))
         assertNull(Updates.newer(release("v0.21.0"), "0.21.0", standardDeb))
         assertNull(Updates.newer(release("v99.0.0", prerelease = true), "0.21.0", standardDeb))
