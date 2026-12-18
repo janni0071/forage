@@ -82,4 +82,11 @@ class UpdatesTest {
         }
         assertTrue(FORAGE_VERSION.isNotEmpty())
     }
+
+    @Test
+    fun `each system's release file is named as the release workflow names it`() {
+        assertEquals("forage-full-1.2.3.apk", forage.app.Edition.releaseFile("1.2.3", mobile = true))
+        assertEquals("forage-full_1.2.3_amd64.deb", forage.app.Edition.releaseFile("1.2.3", mobile = false))
+        assertEquals("forage-full-1.2.3.msi", forage.app.Edition.releaseFile("1.2.3", mobile = false, windows = true))
+    }
 }

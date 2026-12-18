@@ -84,7 +84,9 @@ compose.desktop {
             // its own upgrade code per version, so Standard and Full install side by side and
             // each new release replaces its own. Built on Windows (packageMsi).
             windows {
-                packageName = if (edition == "full") "Forage Full" else "Forage"
+                // Only when building there: the packaging tool takes this name for the Linux package's
+                // launcher and menu entry too (forage-full-Forage_Full.desktop), which Linux relies on.
+                if ("win" in System.getProperty("os.name").lowercase()) packageName = if (edition == "full") "Forage Full" else "Forage"
                 iconFile.set(project.file("icons/forage.ico"))
                 perUserInstall = true
                 shortcut = true

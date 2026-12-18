@@ -1436,7 +1436,7 @@ class AppModel(
         updateStatus = "Looking for a new version…"
         launchQuiet {
             val found = try {
-                fetchLatestRelease()?.let { Updates.newer(it, FORAGE_VERSION) { v -> Edition.releaseFile(v, platform.isMobile) } }
+                fetchLatestRelease()?.let { Updates.newer(it, FORAGE_VERSION) { v -> Edition.releaseFile(v, platform.isMobile, windows = "win" in System.getProperty("os.name").lowercase()) } }
             } catch (e: Exception) {
                 updateStatus = "Couldn't look for a new version (${e.message ?: e.javaClass.simpleName})"
                 return@launchQuiet
