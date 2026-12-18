@@ -64,6 +64,8 @@ fun main(args: Array<String>) {
     // Forage runs: the running one shows itself and opens the link, and this one stops.
     val link = args.firstOrNull { it.startsWith("forage:", ignoreCase = true) || it.startsWith("http", ignoreCase = true) }
     if (SingleInstance.handOver(dir, link ?: SingleInstance.SHOW)) return
+    // On Windows, forage:// links (the browser's button) reach this Forage.
+    WindowsLinks.registerInBackground()
     MpvSetup.toolsDir = File(dir, "tools")
     MpvSetup.updateInBackground()
     // The window opens at a size that fits the interface size, read before anything is shown.

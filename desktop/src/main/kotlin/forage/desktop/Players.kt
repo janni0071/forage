@@ -10,7 +10,7 @@ import java.awt.Desktop
 import java.io.File
 import java.net.URI
 
-/** Starting the desktop players: FreeTube and mpv as programs (or Flatpaks), the browser through Java. */
+/** Starting the desktop players: FreeTube and mpv as programs (or, on Linux, Flatpaks), the browser through Java. */
 object Players {
     /** How this player would be started, or why it can't be. */
     sealed interface Launch {
@@ -20,12 +20,12 @@ object Players {
 
     /** [mpvArgs] go to mpv before the link (to report back, say). */
     fun launch(player: Player, url: String, extraMpvArgs: List<String> = emptyList()): Launch = when (player) {
-        FREETUBE -> onPath("freetube")?.let { Launch.Command(listOf(it, url)) }
+        FREETUBE -> (Programs.find("freetube", Programs.freeTubeFolders) ?: Programs.find("FreeTube", Programs.freeTubeFolders))?.let { Launch.Command(listOf(it, url)) }
             ?: flatpak(FREETUBE_FLATPAK, url)
             ?: Launch.Unavailable("not installed")
         MPV -> {
             val mpvArgs = MPV_ARGS + extraMpvArgs
-            val mpv = onPath("mpv")
+            val mpv = MpvSetup.nativeMpv()
             // mpv hands YouTube links to yt-dlp; without it, it quits without playing anything.
             val ytdlp = MpvSetup.ytDlp()
             when {
@@ -104,11 +104,6 @@ object Players {
     private fun flatpak(app: String, url: String, args: List<String> = emptyList(), access: List<String> = emptyList()): Launch? =
         if (flatpakHas(app)) Launch.Command(listOf("flatpak", "run") + access + app + args + url) else null
 
-    private fun onPath(name: String): String? =
-        System.getenv("PATH").orEmpty().split(File.pathSeparator)
-            .map { File(it, name) }
-            .firstOrNull { it.isFile && it.canExecute() }?.path
-
     private val flatpaks = HashMap<String, Boolean>()
 
     /** After installing a Flatpak, so it's looked for again. */
@@ -116,7 +111,7 @@ object Players {
 
     fun flatpakHas(app: String): Boolean = synchronized(flatpaks) {
         flatpaks.getOrPut(app) {
-            onPath("flatpak") != null && runCatching {
+            Programs.find("flatpak") != null && runCatching {
                 ProcessBuilder("flatpak", "info", app).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
             }.getOrDefault(false)

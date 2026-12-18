@@ -80,6 +80,19 @@ compose.desktop {
                 menuGroup = "AudioVideo"
                 appCategory = "AudioVideo"
             }
+            // Windows (a preview): an installer per user (no admin rights), in the Start menu, with
+            // its own upgrade code per version, so Standard and Full install side by side and
+            // each new release replaces its own. Built on Windows (packageMsi).
+            windows {
+                packageName = if (edition == "full") "Forage Full" else "Forage"
+                iconFile.set(project.file("icons/forage.ico"))
+                perUserInstall = true
+                shortcut = true
+                menu = true
+                menuGroup = "Forage"
+                dirChooser = false
+                upgradeUuid = if (edition == "full") "6b1f2d43-6d0e-4a8e-9a4f-3f6c7d8e9a01" else "2c9e4b17-8a3d-4f52-b6e1-7d0a9c3e5f12"
+            }
         }
     }
 }

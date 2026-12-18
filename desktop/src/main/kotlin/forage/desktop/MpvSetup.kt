@@ -26,19 +26,19 @@ object MpvSetup {
     private val arm = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }
     private val home = File(System.getProperty("user.home"))
 
-    val ownYtDlp: File? get() = toolsDir?.resolve("yt-dlp")?.takeIf { it.isFile && it.canExecute() }
-    private val ownDeno: File? get() = toolsDir?.resolve("deno")?.takeIf { it.isFile && it.canExecute() }
+    val ownYtDlp: File? get() = toolsDir?.resolve(Programs.fileName("yt-dlp"))?.takeIf { it.isFile && it.canExecute() }
+    private val ownDeno: File? get() = toolsDir?.resolve(Programs.fileName("deno"))?.takeIf { it.isFile && it.canExecute() }
 
-    /** The system's mpv, not the Flatpak. */
-    fun nativeMpv(): String? = onPath("mpv")
+    /** The system's mpv, not the Flatpak; on Windows also where its installers put it, off the PATH. */
+    fun nativeMpv(): String? = Programs.find("mpv", Programs.mpvFolders)
 
     /** The yt-dlp mpv would use: Forage's own, else one on the PATH. */
     fun ytDlp(): String? = ownYtDlp?.path ?: onPath("yt-dlp") ?: onPath("youtube-dl")
 
-    private fun deno(): String? = ownDeno?.path ?: onPath("deno") ?: home.resolve(".deno/bin/deno").takeIf { it.canExecute() }?.path
+    private fun deno(): String? = ownDeno?.path ?: onPath("deno") ?: home.resolve(".deno/bin/${Programs.fileName("deno")}").takeIf { it.isFile && it.canExecute() }?.path
 
     /** Distribution packages of yt-dlp lag behind YouTube's changes by months. */
-    private fun fromDistribution(path: String) = path.startsWith("/usr/bin/") || path.startsWith("/bin/")
+    private fun fromDistribution(path: String) = !Programs.windows && (path.startsWith("/usr/bin/") || path.startsWith("/bin/"))
 
     /** Puts Forage's own tools (and Deno's usual place) first on the PATH of a native mpv. */
     fun prepare(process: ProcessBuilder) {
@@ -58,12 +58,18 @@ object MpvSetup {
             detail = when {
                 mpv != null -> mpv
                 flatpakOnly -> "Flatpak"
+                Programs.windows && onPath("winget") != null -> "Installs with winget; Windows asks you to allow it"
+                Programs.windows -> "Install it from mpv.io, or with winget"
                 onPath("apt-get") != null -> "Installs with your system's package manager; asks for your password"
                 onPath("flatpak") != null -> "Installs from Flathub"
                 else -> "Install it from your system's software centre"
             },
-            installable = onPath("apt-get") != null || onPath("flatpak") != null,
-            command = if (onPath("apt-get") != null) "sudo apt install mpv" else "flatpak install flathub io.mpv.Mpv",
+            installable = if (Programs.windows) onPath("winget") != null else onPath("apt-get") != null || onPath("flatpak") != null,
+            command = when {
+                Programs.windows -> "winget install --id $WINGET_MPV -e"
+                onPath("apt-get") != null -> "sudo apt install mpv"
+                else -> "flatpak install flathub io.mpv.Mpv"
+            },
         )
         if (flatpakOnly) {
             // The Flatpak brings its own yt-dlp, and runs in a sandbox Forage's tools don't reach.
@@ -114,7 +120,16 @@ object MpvSetup {
     }
 
     private fun installMpv(update: (String) -> Unit) {
-        if (onPath("apt-get") != null) {
+        if (Programs.windows) {
+            // winget's mpv is an installer for all users: Windows asks to allow it.
+            update("Installing mpv with winget (allow it when Windows asks)")
+            try {
+                run(listOf(onPath("winget")!!, "install", "--id", WINGET_MPV, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"), "Installing mpv")
+            } catch (e: IOException) {
+                // winget also fails when it's there already (or the permission prompt was declined): what counts is whether mpv is there now.
+                if (nativeMpv() == null) throw IOException("mpv wasn't installed (Windows' permission prompt declined?): ${e.message}", e)
+            }
+        } else if (onPath("apt-get") != null) {
             update("Installing mpv (enter your password in the system's prompt)")
             run(listOf("pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "mpv"), "Installing mpv") { code ->
                 // pkexec: 126 when the prompt was dismissed, 127 when not allowed.
@@ -129,7 +144,11 @@ object MpvSetup {
 
     internal fun installYtDlp(update: (String) -> Unit) {
         val dir = tools()
-        val name = if (arm) "yt-dlp_linux_aarch64" else "yt-dlp_linux"
+        val name = when {
+            Programs.windows -> if (arm) "yt-dlp_arm64.exe" else "yt-dlp.exe"
+            arm -> "yt-dlp_linux_aarch64"
+            else -> "yt-dlp_linux"
+        }
         val base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
         val sums = String(fetch("$base/SHA2-256SUMS"))
         val expected = sums.lines().map { it.trim().split(Regex("\\s+")) }.firstOrNull { it.size == 2 && it[1] == name }?.get(0)
@@ -138,13 +157,20 @@ object MpvSetup {
         download("$base/$name", part) { update("Downloading yt-dlp: $it") }
         verify(part, expected, "yt-dlp")
         part.setExecutable(true)
-        check(part.renameTo(File(dir, "yt-dlp"))) { "Couldn't put yt-dlp in place" }
+        val target = File(dir, Programs.fileName("yt-dlp"))
+        target.delete()
+        check(part.renameTo(target)) { "Couldn't put yt-dlp in place" }
         File(dir, "yt-dlp.updated").writeText("")
     }
 
     internal fun installDeno(update: (String) -> Unit) {
         val dir = tools()
-        val name = if (arm) "deno-aarch64-unknown-linux-gnu.zip" else "deno-x86_64-unknown-linux-gnu.zip"
+        val name = when {
+            Programs.windows -> if (arm) "deno-aarch64-pc-windows-msvc.zip" else "deno-x86_64-pc-windows-msvc.zip"
+            arm -> "deno-aarch64-unknown-linux-gnu.zip"
+            else -> "deno-x86_64-unknown-linux-gnu.zip"
+        }
+        val inZip = Programs.fileName("deno")
         val base = "https://github.com/denoland/deno/releases/latest/download"
         val expected = String(fetch("$base/$name.sha256sum")).trim().split(Regex("\\s+")).first()
         val zip = File(dir, "deno.zip.part")
@@ -154,7 +180,7 @@ object MpvSetup {
         ZipInputStream(zip.inputStream().buffered()).use { input ->
             while (true) {
                 val entry = input.nextEntry ?: throw IOException("Deno's download holds no deno")
-                if (entry.name == "deno") {
+                if (entry.name == inZip) {
                     part.outputStream().use { input.copyTo(it) }
                     break
                 }
@@ -162,7 +188,9 @@ object MpvSetup {
         }
         zip.delete()
         part.setExecutable(true)
-        check(part.renameTo(File(dir, "deno"))) { "Couldn't put Deno in place" }
+        val target = File(dir, inZip)
+        target.delete()
+        check(part.renameTo(target)) { "Couldn't put Deno in place" }
     }
 
     /** Updates Forage's own yt-dlp once a day (YouTube changes often, and old versions stop working). */
@@ -246,8 +274,8 @@ object MpvSetup {
         }
     }
 
-    private fun onPath(name: String): String? =
-        System.getenv("PATH").orEmpty().split(File.pathSeparator)
-            .map { File(it, name) }
-            .firstOrNull { it.isFile && it.canExecute() }?.path
+    private fun onPath(name: String): String? = Programs.find(name)
+
+    /** winget's mpv: the real mpv (shinchiro's builds), not mpv.net. */
+    private const val WINGET_MPV = "shinchiro.mpv"
 }

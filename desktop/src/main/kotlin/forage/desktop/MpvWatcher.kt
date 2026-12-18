@@ -9,14 +9,16 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.io.RandomAccessFile
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
+import java.nio.channels.ByteChannel
 import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.util.UUID
 
 /**
- * Listens to mpv over its control socket (its JSON IPC): how far into the video it is, whether it's
+ * Listens to mpv over its control socket (its JSON IPC; a named pipe on Windows): how far into the video it is, whether it's
  * paused, whether it played to the end, and when it closes, and tells [watching].
  */
 class MpvWatcher(
@@ -49,16 +51,23 @@ class MpvWatcher(
             // mpv closed mid-line, or the socket broke: it's done either way.
         } finally {
             if (!ended) report()
-            socket.delete()
+            if (!Programs.windows) socket.delete()
             watching.closed()
         }
     }
 
-    /** Connects once mpv has made its socket; null when mpv quit (or never made one) first. */
-    private fun connect(): SocketChannel? {
+    /**
+     * Connects once mpv has made its socket (on Windows a named pipe, opened like a file); null when
+     * mpv quit (or never made one) first.
+     */
+    private fun connect(): ByteChannel? {
         val deadline = clock() + CONNECT_WAIT_MS
         while (clock() < deadline) {
-            if (socket.exists()) {
+            if (Programs.windows) {
+                // Only commands are written, all before anything is read: a pipe opened this way
+                // can't be written to while a read waits on it.
+                runCatching { return RandomAccessFile(socket.path, "rw").channel }
+            } else if (socket.exists()) {
                 runCatching {
                     return SocketChannel.open(StandardProtocolFamily.UNIX).apply { connect(UnixDomainSocketAddress.of(socket.toPath())) }
                 }
@@ -115,8 +124,11 @@ class MpvWatcher(
             ?.let { File(it, "forage") to "xdg-run/forage" }
             ?: (File(System.getProperty("user.home"), ".cache/forage-run") to "xdg-cache/forage-run")
 
-        /** A new socket for one mpv. */
-        fun newSocket(): File = File(runtimeDir.first.apply { mkdirs() }, "mpv-${UUID.randomUUID().toString().take(8)}.sock")
+        /** A new socket for one mpv: on Windows a named pipe (`\\.\pipe\…`), mpv's way there. */
+        fun newSocket(): File {
+            val name = "mpv-${UUID.randomUUID().toString().take(8)}"
+            return if (Programs.windows) File("\\\\.\\pipe\\forage-$name") else File(runtimeDir.first.apply { mkdirs() }, "$name.sock")
+        }
 
         /** What `flatpak run` needs so the sandboxed mpv can make its socket there. */
         val flatpakAccess: String get() = "--filesystem=${runtimeDir.second}:create"
