@@ -315,6 +315,36 @@ class PrivateVaultTest {
         assertTrue(model.siteShortsShown.isEmpty())
     }
 
+    @Test
+    fun `a link of the vault's site only ever opens in the vault, unlocked first`() {
+        unlock("site link vault", create = true)
+        lock()
+        val link = "https://de.pornhub.com/view_video.php?viewkey=ph5f1234abcd"
+        // Locked: the vault's dialog asks first; nothing opens in the main library.
+        assertNull(model.openLinkAnywhere(link))
+        assertEquals(forage.app.ProfileDialog.PRIVATE, model.profileDialog)
+        assertEquals(link, model.pendingVaultLink)
+        assertNull(model.videoPage)
+        // Nor is a copied one offered there.
+        model.offerCopiedLink(link)
+        assertNull(model.linkOffer)
+        // Unlocked: it opens in the vault.
+        unlock("site link vault")
+        val vault = assertNotNull(model.privateModel, model.privateError)
+        assertEquals(PlatformId("pornhub", "ph5f1234abcd"), vault.videoPage?.id)
+        assertNull(model.pendingVaultLink)
+        // While it's unlocked, links go straight in, through forage:// too.
+        vault.closeVideo()
+        assertNull(model.openLinkAnywhere("forage://https%3A%2F%2Fwww.pornhub.com%2Fshorties%2F680907ea22b56"))
+        assertEquals(PlatformId("pornhub", "680907ea22b56"), vault.videoPage?.id)
+        lock()
+        // Closing the dialog drops the waiting link.
+        model.openLinkAnywhere(link)
+        model.profileDialog = null
+        model.pendingVaultLink = null
+        assertNull(model.videoPage)
+    }
+
     private companion object {
         val SHORTIES_PAGE = "<script>JSON_SHORTIES = insertAfterNthPosition([" + listOf("aaaa1111bb", "cccc2222dd").joinToString(",") {
             """{"vkey":"$it","videoTitle":"Clip","name":"Uploader","imageUrl":"https://img.example/$it.jpg",""" +

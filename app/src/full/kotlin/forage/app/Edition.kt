@@ -29,6 +29,7 @@ private object PornhubSite : VaultSite {
     override fun performerId(name: String): PlatformId = PornhubSource.performerId(name)
     override fun isPerformer(channel: PlatformId) = channel.platform == platform && channel.id.startsWith("pornstar/")
     override fun parseLink(text: String): PlatformId? = PornhubSource.parseLink(text)
+    override val linkHosts = listOf("pornhub.com", "*.pornhub.com")
     override fun framesFromImage(url: String): List<String> = PornhubSource.framesFromImage(url)
 
     override fun explainPlayerFailure(lines: List<String>): String? {

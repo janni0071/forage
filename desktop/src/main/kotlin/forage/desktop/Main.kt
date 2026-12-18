@@ -77,7 +77,7 @@ fun main(args: Array<String>) {
         LaunchedEffect(model) {
             model.reload()
             // Started by a link: its video.
-            link?.let { model.openLink(it)?.let { problem -> model.message = problem } }
+            link?.let { model.openLinkAnywhere(it)?.let { problem -> model.message = problem } }
             model.sync?.start()
             model.backUpAutomatically()
             model.warmUp()
@@ -94,8 +94,8 @@ fun main(args: Array<String>) {
                         window.requestFocus()
                     }
                     if (message != SingleInstance.SHOW) {
-                        val active = model.privateModel ?: model
-                        active.openLink(message)?.let { problem -> active.message = problem }
+                        // The vault's site's links only ever in the vault (unlocked first); others in the library on screen.
+                        model.openLinkAnywhere(message)?.let { problem -> (model.privateModel ?: model).message = problem }
                     }
                 }
             }

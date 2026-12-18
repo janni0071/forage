@@ -2010,20 +2010,47 @@ class AppModel(
     }
 
     /**
-     * The video [text] links to: a link on a platform Forage knows, also inside a forage:// link
-     * (`forage://https://…`, or with the link encoded, as a browser button sends it); null if none.
+     * A link from elsewhere, opened where it belongs: a link of the vault's own site (Full) only ever
+     * in the private vault (unlocked first if it isn't: the dialog asks, then it opens); any other
+     * in the library on screen. Says why not, or null. On the main library's model.
      */
-    fun linkedVideo(text: String): PlatformId? =
-        text.trim().split(Regex("\\s+")).firstNotNullOfOrNull { word ->
-            val inner = if (word.startsWith("forage:", ignoreCase = true)) {
+    fun openLinkAnywhere(text: String): String? {
+        privateModel?.let { vault -> return vault.openLink(text) }
+        val site = vaultSite
+        val siteLink = site != null && offersPrivateVault && linkWords(text).any { site.parseLink(it) != null }
+        if (!siteLink) return openLink(text)
+        // Kept until the vault opens (or its dialog is closed), then opened there.
+        pendingVaultLink = text
+        privateError = null
+        settingsOpen = false
+        profileMenuOpen = false
+        profileDialog = ProfileDialog.PRIVATE
+        return null
+    }
+
+    /** A link of the vault's site waiting for the vault to be unlocked (see [openLinkAnywhere]). */
+    var pendingVaultLink by mutableStateOf<String?>(null)
+
+    /** [text]'s words as links: those inside forage:// links taken out. */
+    private fun linkWords(text: String): List<String> =
+        text.trim().split(Regex("\\s+")).map { word ->
+            if (word.startsWith("forage:", ignoreCase = true)) {
                 word.substringAfter(':').removePrefix("//").let { rest ->
                     if (rest.startsWith("http%3A", ignoreCase = true) || rest.startsWith("https%3A", ignoreCase = true)) {
                         runCatching { java.net.URLDecoder.decode(rest, Charsets.UTF_8) }.getOrNull() ?: rest
                     } else rest.replaceFirst(Regex("^(https?):/(?!/)"), "$1://")
                 }
             } else word
+        }
+
+    /**
+     * The video [text] links to: a link on a platform Forage knows, also inside a forage:// link
+     * (`forage://https://…`, or with the link encoded, as a browser button sends it); null if none.
+     */
+    fun linkedVideo(text: String): PlatformId? =
+        linkWords(text).firstNotNullOfOrNull { word ->
             // Only what looks like a link: a bare video ID is any 11-letter word ("programming").
-            if ('/' !in inner && ':' !in inner) null else source.parseLink(inner)
+            if ('/' !in word && ':' !in word) null else source.parseLink(word)
         }
 
     /** A video link found on the clipboard, offered for opening (in the status area, with Open). */
@@ -3335,6 +3362,11 @@ class AppModel(
                     }
                     opened.sync?.start()
                     privateModel = opened
+                    // Unlocked for a link of the vault's site: it opens there now.
+                    pendingVaultLink?.let { link ->
+                        pendingVaultLink = null
+                        opened.openLink(link)?.let { problem -> opened.message = problem }
+                    }
                     profileDialog = null
                     profileMenuOpen = false
                 }

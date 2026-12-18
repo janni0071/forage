@@ -270,7 +270,12 @@ private fun PlaybackPage(model: AppModel) {
         }
         // YouTube links from other apps: Android opens them in Forage once allowed there; on a
         // computer a button in the browser's bookmarks hands the page on screen to Forage.
-        model.platform.linkOpening?.let { links -> LinkOpeningCard(links) }
+        // In the vault (Full), its own site's links instead, which only ever open in the vault.
+        model.platform.linkOpening?.let { links ->
+            val site = model.vaultSite
+            if (!model.isPrivate) LinkOpeningCard(links, "YouTube", links.hosts)
+            else if (site != null && site.linkHosts.isNotEmpty()) LinkOpeningCard(links, site.name, site.linkHosts, intoVault = true)
+        }
         if (!model.platform.isMobile) BrowserButtonCard()
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
@@ -725,32 +730,37 @@ private fun BrowserButtonCard() {
  * it (asked again every few seconds, so coming back from it shows the change).
  */
 @Composable
-private fun LinkOpeningCard(links: forage.app.LinkOpening) {
+private fun LinkOpeningCard(links: forage.app.LinkOpening, siteName: String, hosts: List<String>, intoVault: Boolean = false) {
     val c = MaterialTheme.colorScheme
-    var opened by remember { mutableStateOf(links.openedHere()) }
+    var openedAll by remember { mutableStateOf(links.openedHere()) }
     LaunchedEffect(links) {
         while (true) {
             kotlinx.coroutines.delay(2000)
-            opened = links.openedHere()
+            openedAll = links.openedHere()
         }
     }
-    val all = opened.containsAll(links.hosts)
-    Section("YouTube links", null)
+    val opened = openedAll.filter { it in hosts }.toSet()
+    val all = opened.containsAll(hosts)
+    Section("$siteName links", null)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surfaceContainer).padding(16.dp)) {
+        val where = if (intoVault) "in this vault" else "here"
         Text(
             when {
-                all -> "YouTube links from other apps open here"
-                opened.isEmpty() -> "Open YouTube links from other apps here"
-                else -> "Some YouTube links open here"
+                all -> "$siteName links from other apps open $where"
+                opened.isEmpty() -> "Open $siteName links from other apps $where"
+                else -> "Some $siteName links open $where"
             },
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
         )
         Text(
             when {
-                all -> "Video links in messages, mail and browsers open in Forage and play. To change it, use Android's settings."
-                else -> "Android lets only the YouTube app open them by itself. In its settings for Forage, under \"Open by default\", " +
-                    "turn on opening supported links and add the YouTube ones (youtube.com, youtu.be)" +
-                    (if (opened.isNotEmpty()) ": ${links.hosts.filter { it !in opened }.joinToString(", ")} still missing." else ".")
+                all -> "Video links in messages, mail and browsers open in Forage and play" +
+                    (if (intoVault) ", in the vault only: when it's locked, it asks to be unlocked first." else ".") + " To change it, use Android's settings."
+                else -> (if (intoVault) "Its video links would open in the vault only, unlocked first when it's locked. Android's settings for Forage list these " +
+                    "addresses whether or not this is on. " else "Android lets only the $siteName app open them by itself. ") +
+                    "In Android's settings for Forage, under \"Open by default\", turn on opening supported links and add the $siteName ones " +
+                    "(${hosts.joinToString(", ")})" +
+                    (if (opened.isNotEmpty()) ": ${hosts.filter { it !in opened }.joinToString(", ")} still missing." else ".")
             },
             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
         )

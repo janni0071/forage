@@ -210,15 +210,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A link from another app (a YouTube video, once Android lets Forage open them): its page, in
-     * the library on screen (the private vault's while it's unlocked). Each only once.
+     * A link from another app (a YouTube video, once Android lets Forage open them; in Full, the
+     * vault's site's too): its page, where it belongs ([AppModel.openLinkAnywhere]). Each only once.
      */
     private fun openLink(intent: Intent?) {
         val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         intent.data = null
         val model = app.model ?: return
-        val active = model.privateModel ?: model
-        active.openLink(link)?.let { active.message = it }
+        // The vault's site's links only ever in the vault (unlocked first); others in the library on screen.
+        model.openLinkAnywhere(link)?.let { problem -> (model.privateModel ?: model).message = problem }
     }
 
     override fun onNewIntent(intent: Intent) {

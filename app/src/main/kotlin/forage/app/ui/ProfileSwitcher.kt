@@ -247,7 +247,7 @@ private fun PrivateVaultDialog(model: AppModel) {
         }
     }
     AlertDialog(
-        onDismissRequest = { if (!model.privateBusy) model.profileDialog = null },
+        onDismissRequest = { if (!model.privateBusy) { model.profileDialog = null; model.pendingVaultLink = null } },
         icon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
         title = { Text(if (creating) "Create a private vault" else "Private profiles") },
         text = {
@@ -258,10 +258,11 @@ private fun PrivateVaultDialog(model: AppModel) {
                             "recommendations, stored encrypted. Until you unlock it, nothing about it shows anywhere.\n\n" +
                             "There's no way to recover a forgotten PIN, not even for you. Prefer a few words over a short " +
                             "number: someone with the file could try short PINs one by one."
-                    } else if (withFingerprint) {
-                        "Use your fingerprint, or enter the PIN or passphrase of your private vault."
                     } else {
-                        "Enter the PIN or passphrase of your private vault."
+                        // Opened for a link of the vault's site: it opens in the vault once unlocked.
+                        (if (model.pendingVaultLink != null) "The link opens in your private vault. " else "") +
+                            if (withFingerprint) "Use your fingerprint, or enter the PIN or passphrase of your private vault."
+                            else "Enter the PIN or passphrase of your private vault."
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 16.dp),
@@ -308,7 +309,7 @@ private fun PrivateVaultDialog(model: AppModel) {
             TextButton(onClick = { submit() }, enabled = !model.privateBusy) { Text(if (creating) "Create" else "Unlock") }
         },
         dismissButton = {
-            TextButton(onClick = { if (creating) creating = false else model.profileDialog = null }, enabled = !model.privateBusy) {
+            TextButton(onClick = { if (creating) creating = false else { model.profileDialog = null; model.pendingVaultLink = null } }, enabled = !model.privateBusy) {
                 Text(if (creating) "Back" else "Cancel")
             }
         },
