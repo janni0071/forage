@@ -30,8 +30,9 @@ class MpvChannelTest {
             MpvWatcher(socket, Watching(null, { seconds, duration -> positions += seconds to duration }, { closed.countDown() }), alive = process::isAlive).start()
             assertTrue(closed.await(60, TimeUnit.SECONDS), "mpv's channel never closed")
             assertTrue(positions.isNotEmpty(), "mpv said nothing over its channel")
-            // Played to the end: the last report is the whole length.
-            assertEquals(6L, positions.last().second)
+            // Played to the end: the last report is the whole length (the six-second clip's last frame
+            // starts at 5.9 s, so mpv counts five whole seconds or six).
+            assertTrue(positions.last().second in 5L..6L, "length ${positions.last().second}")
             assertEquals(positions.last().second, positions.last().first)
         } finally {
             process.destroy()
