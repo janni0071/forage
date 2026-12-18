@@ -28,6 +28,9 @@ class MpvWatcher(
     private val alive: () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** A Windows named pipe (`\\.\pipe\…`, what [newSocket] gives there), else a Unix socket (which Windows has too). */
+    private val isPipe = socket.path.startsWith("\\\\.\\pipe\\")
+
     private var seconds: Double? = null
     private var duration: Double? = null
     private var lastReport = 0L
@@ -51,7 +54,7 @@ class MpvWatcher(
             // mpv closed mid-line, or the socket broke: it's done either way.
         } finally {
             if (!ended) report()
-            if (!Programs.windows) socket.delete()
+            if (!isPipe) socket.delete()
             watching.closed()
         }
     }
@@ -63,7 +66,7 @@ class MpvWatcher(
     private fun connect(): ByteChannel? {
         val deadline = clock() + CONNECT_WAIT_MS
         while (clock() < deadline) {
-            if (Programs.windows) {
+            if (isPipe) {
                 // Only commands are written, all before anything is read: a pipe opened this way
                 // can't be written to while a read waits on it.
                 runCatching { return RandomAccessFile(socket.path, "rw").channel }

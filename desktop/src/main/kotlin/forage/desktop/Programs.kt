@@ -36,6 +36,8 @@ internal object Programs {
             env("LOCALAPPDATA")?.resolve("Programs/mpv"),
             home.resolve("scoop/shims"),
             env("ProgramData")?.resolve("chocolatey/bin"),
+            // Chocolatey's mpv puts no shim on the PATH, only its folder, for shells opened later.
+            env("ProgramData")?.resolve("chocolatey/lib/mpvio.install/tools"),
         )
 
     /** Where FreeTube's Windows installer puts it (per user, off the PATH). */
