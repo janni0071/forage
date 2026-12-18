@@ -18,6 +18,9 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import forage.core.source.ChannelFeed
+import forage.core.source.CreatorOrder
+import forage.core.source.CreatorVideos
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import forage.core.source.AudioTrack
 import forage.core.source.Playback
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
@@ -83,6 +86,55 @@ class YouTubeSource : ExtractorSource {
             avatarUrl = smallest(info.avatars),
         )
     }
+
+    /**
+     * A page of a channel's videos. Latest: its Videos tab (30 at a time, newest first, Shorts
+     * left out, as on the channel's page). Popular: the list YouTube keeps of the channel's most
+     * watched videos (its "popular uploads" playlist, the channel's ID after `UULP`), 100 at a time.
+     */
+    override fun creatorVideos(channel: PlatformId, name: String?, order: CreatorOrder, next: Any?): CreatorVideos =
+        guarded("videos of ${name ?: channel.id}") {
+            require(channel.platform == platform) { "Not a YouTube channel: $channel" }
+            fun fill(videos: List<VideoStub>, channelName: String?) =
+                videos.map { it.copy(channel = it.channel ?: channel, channelName = it.channelName ?: channelName ?: name) }
+            when (order) {
+                CreatorOrder.LATEST -> {
+                    if (next is TabPage) {
+                        val more = ChannelTabInfo.getMoreItems(ServiceList.YouTube, next.tab, next.page)
+                        return@guarded CreatorVideos(
+                            fill(stubs(more.items), name),
+                            next = more.nextPage?.takeIf { more.hasNextPage() }?.let { TabPage(next.tab, it) },
+                        )
+                    }
+                    val info = ChannelInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/channel/${channel.id}")
+                    val tab = info.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters }
+                        ?: return@guarded CreatorVideos(emptyList(), name = info.name, avatarUrl = smallest(info.avatars))
+                    val first = ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
+                    CreatorVideos(
+                        fill(stubs(first.relatedItems), info.name),
+                        next = first.nextPage?.takeIf { first.hasNextPage() }?.let { TabPage(tab, it) },
+                        name = info.name?.takeIf { it.isNotBlank() },
+                        avatarUrl = smallest(info.avatars),
+                    )
+                }
+                CreatorOrder.POPULAR -> {
+                    val url = "https://www.youtube.com/playlist?list=UULP${channel.id.removePrefix("UC")}"
+                    if (next is org.schabi.newpipe.extractor.Page) {
+                        val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, url, next)
+                        return@guarded CreatorVideos(fill(stubs(more.items), name), next = more.nextPage?.takeIf { more.hasNextPage() })
+                    }
+                    val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
+                    CreatorVideos(
+                        fill(stubs(info.relatedItems), info.uploaderName),
+                        next = info.nextPage?.takeIf { info.hasNextPage() },
+                        name = info.uploaderName?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+        }
+
+    /** Where the next page of a channel's Videos tab is: the tab, and the page in it. */
+    private class TabPage(val tab: org.schabi.newpipe.extractor.linkhandler.ListLinkHandler, val page: org.schabi.newpipe.extractor.Page)
 
     /** A channel link in any of YouTube's shapes (/channel/, /@handle, /c/, /user/), resolved by its page. */
     override fun channelFromLink(text: String): Pair<PlatformId, String?>? {
@@ -292,6 +344,7 @@ class YouTubeSource : ExtractorSource {
                 durationSeconds = item.duration.takeIf { it > 0 },
                 isShort = item.isShortFormContent || ref.isShort,
                 uploadedAt = item.uploadDate?.offsetDateTime()?.toInstant(),
+                views = item.viewCount.takeIf { it >= 0 },
             )
         }
 

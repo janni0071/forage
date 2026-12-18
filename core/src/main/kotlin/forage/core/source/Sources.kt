@@ -51,6 +51,9 @@ class Sources(val members: List<ExtractorSource>) : ExtractorSource {
 
     override fun channelFeed(channel: PlatformId, name: String?): ChannelFeed = of(channel).channelFeed(channel, name)
 
+    override fun creatorVideos(channel: PlatformId, name: String?, order: CreatorOrder, next: Any?): CreatorVideos =
+        of(channel).creatorVideos(channel, name, order, next)
+
     override fun playback(id: PlatformId): Playback? = byPlatform[id.platform]?.playback(id)
 
     override fun channelFromLink(text: String): Pair<PlatformId, String?>? = members.firstNotNullOfOrNull { it.channelFromLink(text) }

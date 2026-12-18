@@ -77,8 +77,11 @@ class LikesMigrationTest {
         driver.execute(null, "CREATE TABLE subscription (channel_id TEXT NOT NULL PRIMARY KEY, name TEXT, added_at INTEGER NOT NULL)", 0)
         driver.execute(null, "INSERT INTO subscription VALUES ('youtube:UCwren', 'Workshop Wren', 0)", 0)
         ForageDatabase.Schema.migrate(driver, 12, 13)
+        // (The tables in between are already there, as created; the bell came last.)
+        ForageDatabase.Schema.migrate(driver, 21, 22)
         val library = LibraryStore(ForageDatabase(driver))
         assertEquals(listOf("Workshop Wren"), library.following().map { it.name })
+        assertEquals(listOf(false), library.following().map { it.bell })
         assertEquals(emptyList(), library.uploads())
     }
 }

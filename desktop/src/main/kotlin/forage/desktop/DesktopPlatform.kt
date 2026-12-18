@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit
 object DesktopPlatform : Platform {
     override val isMobile = false
 
+    override val uploadNotices: forage.app.UploadNotices? get() = DesktopNotices.takeIf { it.available }
+
     override fun decodeImage(bytes: ByteArray): ImageBitmap = Image.makeFromEncoded(bytes).toComposeImageBitmap()
 
     override fun embedderDownloaded(dataDir: File) = RecommendationModel.downloaded(dataDir)

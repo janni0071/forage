@@ -179,7 +179,7 @@ private fun PhoneApp(model: AppModel, onImport: () -> Unit) {
                 }
             }
             LaunchedEffect(model.screen, model.libraryView, model.searchShown, model.focusSearch) { barShown = true }
-            val withBar = model.videoPage == null
+            val withBar = model.videoPage == null || model.creatorPage != null
             val barOffset by animateDpAsState(if (barShown) 0.dp else 96.dp)
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(hideOnScroll)) {
                 Screens(model, onImport)
@@ -235,6 +235,7 @@ private fun Screens(model: AppModel, onImport: () -> Unit) {
     LibraryDialogs(model)
     // Each screen keeps its scroll position while a video page or another screen is in front.
     val saved = rememberSaveableStateHolder()
+    model.creatorPage?.let { return saved.SaveableStateProvider("creator/${it.channel}/${it.above}") { CreatorScreen(model, it) } }
     model.videoPage?.let { return VideoPageScreen(model, it) }
     val vault = if (model.isPrivate) "private" else "plain"
     if (model.searchShown) return saved.SaveableStateProvider("$vault/search") { SearchScreen(model) }

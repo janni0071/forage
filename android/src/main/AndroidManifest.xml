@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Unlocking the private vault with a fingerprint (only once switched on there). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Bells: a notification when someone followed uploads, from a check every half hour or so,
+         which carries on after a restart. Asked for when the first bell is switched on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".ForageApp"
@@ -79,5 +83,11 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Bells: the check for new uploads, run by the system now and then (see AndroidUploadNotices). -->
+        <service
+            android:name=".UploadCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

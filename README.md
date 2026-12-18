@@ -15,7 +15,9 @@ like, with the reason for each pick. No account, no server, no tracking.
   topics your likes fall into, each with why it was picked. Nothing plays by itself and there's no
   endless feed. The model behind it runs on your device.
 - **Your library, no account.** Watch history, likes, playlists, a watch-later queue,
-  subscriptions with their new uploads, and where you left off in each video.
+  subscriptions with their new uploads, and where you left off in each video. Every creator has a
+  page with all their videos, newest or most popular first, and a bell for a notification when
+  they upload.
 - **Bring your YouTube along.** Import from Google Takeout, or from NewPipe, FreeTube or LibreTube.
 - **Play it your way.** On Android, videos play right in Forage, without ads. On Linux, in mpv
   (Forage sets it up in one click), FreeTube or your browser.

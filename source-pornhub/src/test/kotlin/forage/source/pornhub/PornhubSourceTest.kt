@@ -8,6 +8,7 @@ import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -245,5 +246,39 @@ class PornhubSourceTest {
     fun `a Shorties page without a list, or refused, is said so`() {
         assertFailsWith<SourceException.NotAvailable> { source(FakeHttp { ok("<html>age check</html>") }).shortsFeed() }
         assertFailsWith<SourceException.Blocked> { source(FakeHttp { PornhubSource.Http.Response(451, "") }).shortsFeed() }
+    }
+
+    @Test
+    fun `a performer's page goes by the performer filter, most viewed first when asked, page after page`() {
+        val http = FakeHttp { uri ->
+            val q = java.net.URLDecoder.decode(uri.rawQuery, Charsets.UTF_8)
+            if ("page=3" in q) ok("""{"code":"2001","message":"No videos found"}""") else ok("""{"videos":[${video("ph${q.length}aaaa")}]}""")
+        }
+        val source = source(http)
+        val performer = PornhubSource.performerId("Performer A")
+        val first = source.creatorVideos(performer, "Performer A", forage.core.source.CreatorOrder.POPULAR)
+        assertEquals(1, first.videos.size)
+        assertEquals(1200L, first.videos.single().views)
+        val query = java.net.URLDecoder.decode(http.asked.single().rawQuery, Charsets.UTF_8)
+        assertTrue("stars[]=Performer A" in query && "ordering=mostviewed" in query && "page=1" in query, query)
+        val second = source.creatorVideos(performer, "Performer A", forage.core.source.CreatorOrder.POPULAR, first.next)
+        assertTrue("page=2" in java.net.URLDecoder.decode(http.asked.last().rawQuery, Charsets.UTF_8))
+        val third = source.creatorVideos(performer, "Performer A", forage.core.source.CreatorOrder.POPULAR, second.next)
+        assertTrue(third.videos.isEmpty())
+        assertNull(third.next)
+    }
+
+    @Test
+    fun `someone the performer filter doesn't know is found by name, keeping only their videos`() {
+        val http = FakeHttp { uri ->
+            val q = java.net.URLDecoder.decode(uri.rawQuery, Charsets.UTF_8)
+            if ("stars[]" in q) ok("""{"code":"2001","message":"No videos found"}""")
+            else ok("""{"videos":[${video("aaaa1111bb")},${video("cccc2222dd").replace("Performer A", "Someone Else")}]}""")
+        }
+        val page = source(http).creatorVideos(PornhubSource.performerId("Performer A"), "Performer A", forage.core.source.CreatorOrder.LATEST)
+        assertEquals(listOf("aaaa1111bb"), page.videos.map { it.id.id })
+        val queries = http.asked.map { java.net.URLDecoder.decode(it.rawQuery, Charsets.UTF_8) }
+        assertTrue("search=Performer A" in queries.last() && "ordering=newest" in queries.last(), queries.last())
+        assertNotNull(page.next)
     }
 }

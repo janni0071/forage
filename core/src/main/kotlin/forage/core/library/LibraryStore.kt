@@ -42,6 +42,8 @@ data class FollowedChannel(
     val gone: String? = null,
     /** When they were followed (imported ones: when imported). */
     val followedAt: Instant? = null,
+    /** A notification when they upload. */
+    val bell: Boolean = false,
 )
 
 /** One upload of someone followed, and whether it came after their uploads were last seen. */
@@ -268,9 +270,12 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
         FollowedChannel(
             PlatformId.parse(it.channel_id), it.name, it.avatar_url,
             it.checked_at?.let(Instant::ofEpochSecond), it.seen_at?.let(Instant::ofEpochSecond), it.gone,
-            Instant.ofEpochSecond(it.added_at),
+            Instant.ofEpochSecond(it.added_at), it.bell,
         )
     }
+
+    /** Rings a bell for someone followed when they upload, or stops. */
+    fun setBell(channel: PlatformId, on: Boolean) = queries.setSubscriptionBell(on, channel.toString())
 
     /** One of the vault's own preferences (kept inside the vault, so encrypted with a private one). */
     fun preference(key: String): String? = queries.selectPreference(key).executeAsOneOrNull()
@@ -290,11 +295,14 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
     /**
      * Stores what a channel's feed listed: new videos join its uploads, known ones are updated,
      * and only the newest [keep] stay. Its first check marks everything found as seen, so a
-     * channel's back catalogue doesn't arrive as new.
+     * channel's back catalogue doesn't arrive as new. Returns the videos found for the first time
+     * (none at the first check), for a notification.
      */
-    fun storeFeed(channel: PlatformId, feed: ChannelFeed, keep: Int = 30) {
+    fun storeFeed(channel: PlatformId, feed: ChannelFeed, keep: Int = 30): List<VideoStub> {
         val now = clock().epochSecond
-        queries.transaction {
+        return queries.transactionWithResult {
+            val firstCheck = queries.selectSubscription(channel.toString()).executeAsOneOrNull()?.checked_at == null
+            val known = queries.selectSubscriptionVideoIds(channel.toString()).executeAsList().toHashSet()
             feed.videos.forEachIndexed { i, v ->
                 // A second apart in the feed's order, so videos with the same rough date keep it.
                 queries.insertSubscriptionVideo(
@@ -307,6 +315,7 @@ class LibraryStore(db: ForageDatabase, private val clock: () -> Instant = Instan
             // What the channel lists now stays, however many: dropped and found again, it would count as new.
             queries.pruneSubscriptionVideos(channel.toString(), feed.videos.map { it.id.toString() }, keep.toLong())
             queries.markSubscriptionChecked(now, feed.name, feed.avatarUrl, channel.toString())
+            if (firstCheck) emptyList() else feed.videos.filter { it.id.toString() !in known }.distinctBy { it.id }
         }
     }
 

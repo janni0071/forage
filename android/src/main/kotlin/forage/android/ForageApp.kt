@@ -13,6 +13,7 @@ import forage.core.db.ForageDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.InputStream
@@ -50,6 +51,32 @@ class ForageApp : Application() {
         )
     }
 
+    /** The model whose library has loaded, once it has. */
+    private val loaded = kotlinx.coroutines.flow.MutableStateFlow<AppModel?>(null)
+
+    /** Waits for the library to load (a check started with Forage, by the system, needs it). */
+    suspend fun ready(): AppModel = loaded.first { it != null && it === model }!!
+
+    private var shown = false
+    private var warmed: AppModel? = null
+
+    /**
+     * The screens are up: the recommendation models load, and new uploads are looked for while
+     * Forage runs. Not before: Forage started only for a check in the background needs neither.
+     */
+    fun screensShown() {
+        shown = true
+        warm()
+    }
+
+    private fun warm() {
+        val m = model ?: return
+        if (!shown || warmed === m || loaded.value !== m) return
+        warmed = m
+        m.warmUp()
+        m.watchForUploads()
+    }
+
     private fun open(fromAnotherDevice: Boolean = false) {
         val opened = AppModel(filesDir, scope, Dispatchers.IO, storage(), Models(filesDir, platform), platform)
         // A forage.db from the computer brings the computer's sync identity along: this phone's starts afresh.
@@ -57,9 +84,10 @@ class ForageApp : Application() {
         model = opened
         scope.launch {
             opened.reload()
+            loaded.value = opened
             opened.sync?.start()
             opened.backUpAutomatically()
-            opened.warmUp()
+            warm()
         }
     }
 

@@ -1,0 +1,2 @@
+-- Version 22: a bell on someone followed, for a notification when they upload (SPEC, Subscriptions).
+ALTER TABLE subscription ADD COLUMN bell INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0;

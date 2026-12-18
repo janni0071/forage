@@ -77,6 +77,9 @@ interface Platform {
     /** Opening YouTube links from other apps in Forage, where the system lets the user choose that (Android); null elsewhere. */
     val linkOpening: LinkOpening? get() = null
 
+    /** Notifications of new uploads from those with a bell, where the device shows them; null where it can't. */
+    val uploadNotices: UploadNotices? get() = null
+
     /** Unlocking the private vault with a fingerprint (or face), where the device can; null where it can't. */
     val fingerprint: FingerprintUnlock? get() = null
 
@@ -203,3 +206,25 @@ interface LinkOpening {
     /** The system's page for allowing it. */
     fun openSettings()
 }
+
+/**
+ * The system's notifications, for new uploads of those followed with a bell. Clicking one opens the
+ * video in Forage. On Android they come from a check in the background too; a computer notifies
+ * only while Forage is open.
+ */
+interface UploadNotices {
+    /** Whether notifications may show now (on Android, only once allowed). */
+    val allowed: Boolean
+
+    /** Asks for notifications where the system wants that; [answer] gets whether they may show. */
+    fun ask(answer: (Boolean) -> Unit) = answer(allowed)
+
+    /** Shows one notification per upload, newest first. */
+    fun show(uploads: List<NewUpload>)
+
+    /** Checks for uploads with Forage closed, while someone has a bell ([on]), where the system allows that (Android). */
+    fun checkInBackground(on: Boolean) {}
+}
+
+/** A new upload to notify of: the video, who it's by, and its picture's address. */
+data class NewUpload(val video: forage.core.source.VideoStub, val creator: String, val pictureUrl: String?, val link: String)

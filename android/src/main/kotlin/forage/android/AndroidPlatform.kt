@@ -40,6 +40,11 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     override val linkOpening: forage.app.LinkOpening by lazy { AndroidLinkOpening(context) }
 
+    /** Asks for notifications on the screen showing; set by the activity while there is one. */
+    var notificationAsker: (((Boolean) -> Unit) -> Unit)? = null
+
+    override val uploadNotices: forage.app.UploadNotices by lazy { AndroidUploadNotices(context) { notificationAsker } }
+
     override fun decodeImage(bytes: ByteArray): ImageBitmap =
         (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Not an image Android can decode")).asImageBitmap()
 
