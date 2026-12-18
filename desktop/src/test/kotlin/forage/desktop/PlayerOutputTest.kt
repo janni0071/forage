@@ -7,6 +7,8 @@ import kotlin.test.assertEquals
 class PlayerOutputTest {
     @Test
     fun `what a player said last is kept, without its status lines, with or without a log`() {
+        // A Unix shell script stands in for the player.
+        if (Programs.windows) return
         val script = "echo 'Playing: link'; printf 'AV: 00:00:01 / 00:10:00\\rAV: 00:00:02 / 00:10:00\\r'; echo '[ytdl_hook] ERROR: [PornHub] abc: Unable to extract'; exit 2"
         val withoutLog = PlayerOutput(ProcessBuilder("sh", "-c", script).redirectErrorStream(true).start(), null)
         assertEquals(listOf("Playing: link", "[ytdl_hook] ERROR: [PornHub] abc: Unable to extract"), withoutLog.tail())

@@ -13,6 +13,18 @@ val forageVersion = providers.gradleProperty("forage.version").get()
 subprojects {
     group = "forage"
     version = forageVersion
+
+    // A test that hangs fails after a few minutes, named, instead of holding the run until its
+    // time is up (it runs on a thread of its own, so even one stuck reading a socket is let go);
+    // and each test is said as it starts, so a log cut short still shows where.
+    tasks.withType<Test>().configureEach {
+        systemProperty("junit.jupiter.execution.timeout.default", "3 m")
+        systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
+        testLogging {
+            events("started", "failed", "skipped")
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        }
+    }
 }
 
 // The version as a constant both apps compile (they share the app sources), so each knows what it
