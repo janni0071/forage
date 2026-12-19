@@ -77,8 +77,8 @@ jobs:
       - name: Collect the files
         run: |
           mkdir out
-          cp "desktop/build/release/forage_${VERSION}_amd64.deb" out/
-          cp "desktop/build/release/forage-full_${VERSION}_amd64.deb" out/
+          cp "desktop/build/release/forage-${VERSION}.deb" out/
+          cp "desktop/build/release/forage-full-${VERSION}.deb" out/
           cp android/build/outputs/apk/standard/release/android-standard-release.apk "out/forage-${VERSION}.apk"
           cp android/build/outputs/apk/full/release/android-full-release.apk "out/forage-full-${VERSION}.apk"
           # The APKs must carry Forage's own signature, never the debug key's.

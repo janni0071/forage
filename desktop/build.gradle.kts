@@ -196,13 +196,14 @@ tasks.register<JavaExec>("readmeScreenshots") {
 
 // The Linux package as released: the one packageDeb makes, declaring that it replaces the other
 // version (forage and forage-full install to different places, but are one app with one library),
-// so installing one swaps out the other. Lands in build/release/<name>_<version>_amd64.deb.
+// so installing one swaps out the other. Lands in build/release/<name>-<version>.deb, named like the other
+// release files (Debian's own name_version_arch isn't needed: apt reads the package, not its name).
 tasks.register("packageReleaseDebFile") {
     dependsOn("packageDeb")
     val other = if (edition == "full") "forage" else "forage-full"
     val version = project.version.toString()
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
-    val out = layout.buildDirectory.file("release/${debName}_${version}_amd64.deb")
+    val out = layout.buildDirectory.file("release/${debName}-${version}.deb")
     // Made again whenever packageDeb's package changes (without inputs, an existing file counted as up to date).
     inputs.dir(debDir)
     outputs.file(out)

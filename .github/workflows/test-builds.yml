@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir out
           cp android/build/outputs/apk/full/release/android-full-release.apk "out/forage-full-${GITHUB_SHA::7}.apk"
-          cp desktop/build/release/forage-full_*_amd64.deb out/
+          cp desktop/build/release/forage-full-*.deb out/
           # Never the debug key: these go over the released app.
           "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)"/apksigner verify --print-certs out/*.apk | tee signature.txt
           if grep -q "CN=Android Debug" signature.txt; then

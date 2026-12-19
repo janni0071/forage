@@ -18,8 +18,8 @@ class UpdatesTest {
         {"tag_name":"$tag","html_url":"https://github.com/${Updates.REPOSITORY}/releases/tag/$tag","draft":false,"prerelease":$prerelease,
          "assets":[{"name":"forage-${tag.removePrefix("v")}.apk","browser_download_url":"https://example.org/forage.apk"},
                    {"name":"forage-full-${tag.removePrefix("v")}.apk","browser_download_url":"https://example.org/forage-full.apk"},
-                   {"name":"forage_${tag.removePrefix("v")}_amd64.deb","browser_download_url":"https://example.org/forage.deb"},
-                   {"name":"forage-full_${tag.removePrefix("v")}_amd64.deb","browser_download_url":"https://example.org/forage-full.deb"},
+                   {"name":"forage-${tag.removePrefix("v")}.deb","browser_download_url":"https://example.org/forage.deb"},
+                   {"name":"forage-full-${tag.removePrefix("v")}.deb","browser_download_url":"https://example.org/forage-full.deb"},
                    {"name":"SHA256SUMS","browser_download_url":"https://example.org/sums"}]}
     """.trimIndent()
 
@@ -33,7 +33,7 @@ class UpdatesTest {
 
     @Test
     fun `a newer release is found with the file for this device, an older one or a prerelease isn't`() {
-        val standardDeb = { v: String -> "forage_${v}_amd64.deb" }
+        val standardDeb = { v: String -> "forage-$v.deb" }
         val update = Updates.newer(release("v99.0.0"), "0.21.0", standardDeb)!!
         assertEquals("99.0.0", update.version)
         assertEquals("https://example.org/forage.deb", update.download)
@@ -86,7 +86,7 @@ class UpdatesTest {
     @Test
     fun `each system's release file is named as the release workflow names it`() {
         assertEquals("forage-full-1.2.3.apk", forage.app.Edition.releaseFile("1.2.3", mobile = true))
-        assertEquals("forage-full_1.2.3_amd64.deb", forage.app.Edition.releaseFile("1.2.3", mobile = false))
+        assertEquals("forage-full-1.2.3.deb", forage.app.Edition.releaseFile("1.2.3", mobile = false))
         assertEquals("forage-full-1.2.3.msi", forage.app.Edition.releaseFile("1.2.3", mobile = false, windows = true))
     }
 }

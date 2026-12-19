@@ -18,7 +18,7 @@ object Edition {
     fun releaseFile(version: String, mobile: Boolean, windows: Boolean = false) = when {
         mobile -> "forage-full-$version.apk"
         windows -> "forage-full-$version.msi"
-        else -> "forage-full_${version}_amd64.deb"
+        else -> "forage-full-$version.deb"
     }
 
     val vaultSite: VaultSite? = PornhubSite
