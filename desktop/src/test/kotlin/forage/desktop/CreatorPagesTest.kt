@@ -46,7 +46,7 @@ class CreatorPagesTest {
 
     private val source = object : ExtractorSource {
         override val platform = "youtube"
-        override val capabilities = setOf(Capability.CHANNEL_FEED)
+        override val capabilities = setOf(Capability.CHANNEL_FEED, Capability.CREATOR_PLAYLISTS)
         override fun video(id: PlatformId): VideoDetails = throw SourceException.NotAvailable("offline")
         override fun search(query: String): List<VideoStub> = emptyList()
         override fun watchUrl(id: PlatformId) = "https://www.youtube.com/watch?v=${id.id}"
@@ -55,6 +55,15 @@ class CreatorPagesTest {
             asked += "feed ${channel.id}"
             return ChannelFeed(if (channel == wren) feed else listOf(stub("other-${feed.size}", Instant.now(), channel)), "Workshop Wren")
         }
+        override fun creatorPlaylists(channel: PlatformId, next: Any?) = forage.core.source.CreatorPlaylists(
+            listOf(forage.core.source.CreatorPlaylist("https://www.youtube.com/playlist?list=PLjoints", "Joinery", 2, null)),
+        )
+        override fun playlistVideos(playlist: forage.core.source.CreatorPlaylist, next: Any?): CreatorVideos {
+            asked += "playlist ${playlist.title}"
+            return CreatorVideos(listOf(stub("j1"), stub("j2", channel = id("UCguest")).copy(channelName = "A Guest")))
+        }
+        override fun playback(id: PlatformId): forage.core.source.Playback =
+            throw SourceException.NotAvailable("Not available: streams of $id (This video is only available to members of this channel)")
         override fun creatorVideos(channel: PlatformId, name: String?, order: CreatorOrder, next: Any?): CreatorVideos {
             asked += "$order ${next ?: 1}"
             return when (order) {
@@ -190,5 +199,58 @@ class CreatorPagesTest {
         runBlocking { model.checkBells() }
         assertEquals(listOf("feed UCwren"), asked)
         assertFalse(model.checkingFeeds)
+    }
+
+    @Test
+    fun `a creator's playlists open to their videos, and Back goes from a playlist to the list of them`() {
+        model.openCreator(wren, "Workshop Wren")
+        assertTrue(model.hasCreatorPlaylists(wren))
+        model.showCreatorPlaylists()
+        assertEquals(listOf("Joinery"), model.creatorPage!!.playlists.playlists.map { it.title })
+        assertTrue(model.creatorPage!!.playlists.end)
+        model.openCreatorPlaylist(model.creatorPage!!.playlists.playlists.single())
+        assertEquals(listOf("j1", "j2"), model.creatorPage!!.list.videos.map { it.id.id })
+        model.back()
+        assertNull(model.creatorPage!!.playlist)
+        assertTrue(model.creatorPage!!.showingPlaylists)
+        // Back to their videos, as they were.
+        model.creatorOrder(CreatorOrder.LATEST)
+        assertEquals(listOf("l1", "l2"), model.creatorPage!!.list.videos.map { it.id.id })
+        model.back()
+        assertNull(model.creatorPage)
+    }
+
+    @Test
+    fun `a members-only video started on a phone says so on its page, with nothing to try again`() {
+        val phone = object : Platform by DesktopPlatform {
+            override val isMobile = true
+            override val players = listOf(forage.app.Player.IN_APP)
+            override val uploadNotices: UploadNotices = notices
+        }
+        val dir2 = Files.createTempDirectory("forage-phone").toFile()
+        val m = AppModel(dir2, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, DesktopStorage.plain(dir2), Models(dir2, phone), phone) { source }
+        try {
+            runBlocking { m.reload() }
+            m.showVideo(stub("members"))
+            val page = m.videoPage!!
+            assertFalse(page.playing)
+            assertNull(page.playbackProblem)
+            assertTrue(page.gone)
+            assertEquals("Members only", forage.app.unavailable(page.problem).label)
+        } finally {
+            m.close()
+            dir2.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `mpv failures that pass are tried again, those that won't aren't, and each is said in a sentence`() {
+        val refused = listOf("[youtube] abc: Downloading webpage", "ERROR: [youtube] abc: Unable to download API page: HTTP Error 403: Forbidden")
+        assertTrue(playerFailurePasses(refused))
+        assertEquals("mpv couldn't get the video from YouTube, even after 3 tries. That usually passes: try again in a minute.", playerFailureSummary("mpv", refused, 3))
+        val members = listOf("ERROR: [youtube] abc: Join this channel to get access to members-only content like this video")
+        assertFalse(playerFailurePasses(members))
+        assertTrue(playerFailureSummary("mpv", members, 1).startsWith("This video is for the channel's paying members"))
+        assertFalse(playerFailurePasses(listOf("ERROR: [youtube] abc: Sign in to confirm you're not a bot")))
     }
 }

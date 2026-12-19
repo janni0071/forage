@@ -19,6 +19,8 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import forage.core.source.ChannelFeed
 import forage.core.source.CreatorOrder
+import forage.core.source.CreatorPlaylist
+import forage.core.source.CreatorPlaylists
 import forage.core.source.CreatorVideos
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import forage.core.source.AudioTrack
@@ -41,7 +43,7 @@ class YouTubeSource : ExtractorSource {
 
     override val platform = Platforms.YOUTUBE
     override val displayName = "YouTube"
-    override val capabilities = setOf(Capability.RELATED_VIDEOS, Capability.SEARCH, Capability.CHANNEL_FEED)
+    override val capabilities = setOf(Capability.RELATED_VIDEOS, Capability.SEARCH, Capability.CHANNEL_FEED, Capability.CREATOR_PLAYLISTS)
 
     override fun video(id: PlatformId): VideoDetails = guarded("video $id") {
         val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl(id))
@@ -115,6 +117,8 @@ class YouTubeSource : ExtractorSource {
                         next = first.nextPage?.takeIf { first.hasNextPage() }?.let { TabPage(tab, it) },
                         name = info.name?.takeIf { it.isNotBlank() },
                         avatarUrl = smallest(info.avatars),
+                        subscribers = info.subscriberCount.takeIf { it >= 0 },
+                        description = info.description?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 }
                 CreatorOrder.POPULAR -> {
@@ -132,6 +136,35 @@ class YouTubeSource : ExtractorSource {
                 }
             }
         }
+
+    /** The channel's Playlists tab, a page at a time: those it made, newest first, as on its page. */
+    override fun creatorPlaylists(channel: PlatformId, next: Any?): CreatorPlaylists = guarded("playlists of ${channel.id}") {
+        require(channel.platform == platform) { "Not a YouTube channel: $channel" }
+        if (next is TabPage) {
+            val more = ChannelTabInfo.getMoreItems(ServiceList.YouTube, next.tab, next.page)
+            return@guarded CreatorPlaylists(playlists(more.items), more.nextPage?.takeIf { more.hasNextPage() }?.let { TabPage(next.tab, it) })
+        }
+        val info = ChannelInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/channel/${channel.id}")
+        val tab = info.tabs.firstOrNull { ChannelTabs.PLAYLISTS in it.contentFilters } ?: return@guarded CreatorPlaylists(emptyList())
+        val first = ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
+        CreatorPlaylists(playlists(first.relatedItems), first.nextPage?.takeIf { first.hasNextPage() }?.let { TabPage(tab, it) })
+    }
+
+    private fun playlists(items: List<InfoItem>?): List<CreatorPlaylist> =
+        items.orEmpty().filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>().mapNotNull { item ->
+            val url = item.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            CreatorPlaylist(url, item.name.orEmpty().ifBlank { "Playlist" }, item.streamCount.takeIf { it >= 0 }, item.thumbnails.maxByOrNull { it.width }?.url)
+        }
+
+    /** A playlist's videos in its order, 100 at a time. */
+    override fun playlistVideos(playlist: CreatorPlaylist, next: Any?): CreatorVideos = guarded("playlist ${playlist.title}") {
+        if (next is org.schabi.newpipe.extractor.Page) {
+            val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, playlist.url, next)
+            return@guarded CreatorVideos(stubs(more.items), next = more.nextPage?.takeIf { more.hasNextPage() })
+        }
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, playlist.url)
+        CreatorVideos(stubs(info.relatedItems), next = info.nextPage?.takeIf { info.hasNextPage() }, name = info.name)
+    }
 
     /** Where the next page of a channel's Videos tab is: the tab, and the page in it. */
     private class TabPage(val tab: org.schabi.newpipe.extractor.linkhandler.ListLinkHandler, val page: org.schabi.newpipe.extractor.Page)

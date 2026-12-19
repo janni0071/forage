@@ -65,6 +65,15 @@ object DesktopPlatform : Platform {
             previous.replaced.set(true)
             stop(previous.process)
         }
+        launch(id, url, player, log, report, watching, attempt = 1)
+    }
+
+    /**
+     * Starts [player] on the video. mpv quitting before it played, for a reason that tends to pass
+     * (YouTube refusing yt-dlp's request for a moment), is started again quietly, [PLAYER_ATTEMPTS]
+     * times in all, before anything is said: a second try usually works.
+     */
+    private fun launch(id: PlatformId, url: String, player: Player, log: File?, report: (String) -> Unit, watching: forage.app.Watching?, attempt: Int) {
         val socket = if (watching != null && reportsBack(player, id)) MpvWatcher.newSocket() else null
         val args = socket?.let { mpvReportArgs(it, watching?.startAt) + Players.startArgs(watching?.startAt) }.orEmpty()
         val process = Players.open(player, id, url, args) ?: return
@@ -73,21 +82,32 @@ object DesktopPlatform : Platform {
         // The private vault has no log (nothing about its videos on disk): what the player says is
         // then kept in memory only, for as long as it's needed to say why it failed.
         val output = PlayerOutput(process, log, header = runCatching { process.info().commandLine().orElse(null) }.getOrNull()?.let { "Started: $it" })
+        /** Tries again, or says why it couldn't play; true when it tries again. */
         val failed = failed@{ code: Int ->
-            if (replaced.get()) return@failed
+            if (replaced.get()) return@failed false
             val lines = output.tail()
+            if (player == Player.MPV && attempt < PLAYER_ATTEMPTS && playerFailurePasses(lines)) {
+                Thread.sleep(RETRY_PAUSE_MILLIS * attempt)
+                // Another video opened meanwhile: this one is done with.
+                if (replaced.get() || lastMpv?.process !== process) return@failed false
+                launch(id, url, player, log, report, watching, attempt + 1)
+                return@failed true
+            }
             val tail = lines.joinToString("\n")
             report(
-                "${player.label} couldn't play the video (it quit with code $code)." +
+                playerFailureSummary(player.label, lines, attempt) +
                     (explainPlayerFailure(lines)?.let { "\n\n$it" } ?: "") +
+                    "\n\n$PLAYER_DETAILS (it quit with code $code)" +
                     (if (tail.isNotEmpty()) "\n\nWhat it said last:\n$tail" else "") +
                     (log?.let { "\n\nEverything it said is in ${it.path}" } ?: ""),
             )
+            false
         }
         if (socket != null && watching != null) {
             // mpv says when it starts playing; until then, a quit with an error is reported however
             // long it took (yt-dlp can take a while to fetch the video before failing), and a start
-            // that drags on is said to be still on its way.
+            // that drags on is said to be still on its way. Closing is passed on once it played, or
+            // once it won't be tried again.
             val started = java.util.concurrent.atomic.AtomicBoolean(false)
             val reporting = forage.app.Watching(
                 watching.startAt,
@@ -95,7 +115,7 @@ object DesktopPlatform : Platform {
                     if (started.compareAndSet(false, true)) watching.started()
                     watching.position(seconds, duration)
                 },
-                watching.closed,
+                { if (started.get()) watching.closed() },
             )
             MpvWatcher(socket, reporting, alive = process::isAlive).start()
             Thread {
@@ -116,14 +136,19 @@ object DesktopPlatform : Platform {
                         val tail = lines.joinToString("\n")
                         report(
                             stuckExplanation(lines, GIVE_UP_SECONDS) +
+                                "\n\n$PLAYER_DETAILS" +
                                 (if (tail.isNotEmpty()) "\n\nWhat it said last:\n$tail" else "") +
                                 (log?.let { "\n\nEverything it said is in ${it.path}" } ?: ""),
                         )
+                        watching.closed()
                         return@Thread
                     }
                     Thread.sleep(200)
                 }
-                if (!started.get() && !process.isAlive && process.exitValue() != 0) failed(process.exitValue())
+                if (started.get()) return@Thread
+                process.waitFor(5, TimeUnit.SECONDS)
+                val retried = !process.isAlive && process.exitValue() != 0 && failed(process.exitValue())
+                if (!retried && !replaced.get()) watching.closed()
             }.apply { isDaemon = true }.start()
             return
         }
@@ -262,6 +287,12 @@ private const val STILL_STARTING_SECONDS = 25L
 /** After this long without playing, mpv is taken to be stuck, and stopped. */
 private const val GIVE_UP_SECONDS = 90L
 
+/** mpv is started this many times at most for one video, while its failures look like they pass. */
+private const val PLAYER_ATTEMPTS = 3
+
+/** The pause before trying again, longer each time. */
+private const val RETRY_PAUSE_MILLIS = 1_500L
+
 /** The mpv Forage started last, while it may still be running. */
 @Volatile
 private var lastMpv: Started? = null
@@ -284,6 +315,41 @@ private fun stop(process: Process) {
  * but no video output ("VO:"), the first picture never came (mpv on Wayland shows its window only
  * with it). Seen resuming far into a VP9 video (see [Players.RESUME_FORMAT]), now avoided; kept for what else may do it.
  */
+/** Where a player failure's explanation ends and what the player said begins: shown on request. */
+const val PLAYER_DETAILS = "Details"
+
+/**
+ * Whether trying again may help: not where YouTube says the video can't be watched (members only,
+ * private, age-restricted, removed, not in this country) or wants a sign-in against bots (which
+ * asking again only prolongs). The rest (a refused request, a timeout, a format not offered this
+ * time) tends to pass.
+ */
+internal fun playerFailurePasses(lines: List<String>): Boolean {
+    val said = lines.joinToString("\n").lowercase()
+    return PERMANENT.none { it in said } && "not a bot" !in said
+}
+
+private val PERMANENT = listOf(
+    "member", "private video", "video unavailable", "this video is not available", "confirm your age", "age-restricted",
+    "inappropriate", "removed", "terminated", "not available in your country", "geo restrict", "premieres in", "live event will begin",
+)
+
+/** The failure in a sentence or two, before the details. */
+internal fun playerFailureSummary(player: String, lines: List<String>, attempts: Int): String {
+    val said = lines.joinToString("\n").lowercase()
+    return when {
+        "member" in said -> "This video is for the channel's paying members: it plays only signed in to YouTube."
+        "confirm your age" in said || "age-restricted" in said || "inappropriate" in said -> "YouTube plays this video only to signed-in adults."
+        "private video" in said -> "The video is private."
+        "not available in your country" in said || "geo restrict" in said -> "The video isn't offered in your country."
+        "premieres in" in said || "live event will begin" in said -> "The video hasn't started yet: it's a premiere or a live stream still to come."
+        "not a bot" in said -> "YouTube wants a sign-in to show it's not a bot. That usually passes after a while; meanwhile it plays in your browser."
+        PERMANENT.any { it in said } -> "YouTube says the video isn't available."
+        attempts > 1 -> "$player couldn't get the video from YouTube, even after $attempts tries. That usually passes: try again in a minute."
+        else -> "$player couldn't play the video."
+    }
+}
+
 internal fun stuckExplanation(lines: List<String>, seconds: Long): String {
     val sound = lines.any { it.startsWith("AO:") }
     val window = lines.any { it.startsWith("VO:") }

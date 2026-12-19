@@ -230,9 +230,28 @@ data class CreatorPage(
     val above: Int = 0,
     /** Their picture, if their page brought one. */
     val picture: String? = null,
+    /** How many follow them on the platform, and what they say about themselves, where it says. */
+    val subscribers: Long? = null,
+    val description: String? = null,
+    /** True while their playlists show instead of their videos. */
+    val showingPlaylists: Boolean = false,
+    val playlists: CreatorPlaylistList = CreatorPlaylistList(),
+    /** The playlist of theirs open, if one is, and its videos as far as loaded. */
+    val playlist: forage.core.source.CreatorPlaylist? = null,
+    val playlistVideos: CreatorList = CreatorList(),
 ) {
-    val list: CreatorList get() = lists[order] ?: CreatorList()
+    /** The videos on screen: the open playlist's, else the chosen order's. */
+    val list: CreatorList get() = if (playlist != null) playlistVideos else lists[order] ?: CreatorList()
 }
+
+/** A creator's playlists as far as loaded, as [CreatorList] is for videos. */
+data class CreatorPlaylistList(
+    val playlists: List<forage.core.source.CreatorPlaylist> = emptyList(),
+    val next: Any? = null,
+    val end: Boolean = false,
+    val loading: Boolean = false,
+    val problem: String? = null,
+)
 
 /** One order of a creator's videos as far as loaded: [next] finds the page after, null with [end]. */
 data class CreatorList(
@@ -961,6 +980,7 @@ class AppModel(
         when {
             welcome != null && !welcome!!.first -> welcomeBack()
             playerFullscreen -> playerFullscreen = false
+            creatorPage?.playlist != null -> closeCreatorPlaylist()
             creatorPage != null -> closeCreator()
             videoPage != null -> closeVideo()
             searchShown -> searchShown = false
@@ -1324,9 +1344,68 @@ class AppModel(
     /** Their newest videos or their most watched; loads the first page of an order not loaded yet. */
     fun creatorOrder(order: CreatorOrder) {
         val page = creatorPage ?: return
-        if (page.order == order) return
-        updateCreator(page) { it.copy(order = order) }
+        if (page.order == order && !page.showingPlaylists) return
+        updateCreator(page) { it.copy(order = order, showingPlaylists = false, playlist = null) }
         if (page.lists[order] == null) loadCreatorVideos()
+    }
+
+    /** Whether [channel]'s playlists can be listed on their page. */
+    fun hasCreatorPlaylists(channel: PlatformId): Boolean =
+        source.forPlatform(channel.platform)?.capabilities?.contains(Capability.CREATOR_PLAYLISTS) == true
+
+    /** Their playlists instead of their videos; the first page loads the first time. */
+    fun showCreatorPlaylists() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(showingPlaylists = true, playlist = null) }
+        if (page.playlists.playlists.isEmpty() && !page.playlists.end) loadCreatorPlaylists()
+    }
+
+    /** The next page of their playlists, near the end of those shown. */
+    fun moreCreatorPlaylists() {
+        val shelf = creatorPage?.takeIf { it.showingPlaylists && it.playlist == null }?.playlists ?: return
+        if (shelf.loading || shelf.end || shelf.problem != null || shelf.playlists.isEmpty()) return
+        loadCreatorPlaylists()
+    }
+
+    fun retryCreatorPlaylists() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlists = it.playlists.copy(problem = null)) }
+        loadCreatorPlaylists()
+    }
+
+    private fun loadCreatorPlaylists() {
+        val page = creatorPage ?: return
+        val shelf = page.playlists
+        if (shelf.loading || shelf.end) return
+        fun change(f: (CreatorPlaylistList) -> CreatorPlaylistList) = updateCreator(page) { it.copy(playlists = f(it.playlists)) }
+        change { it.copy(loading = true, problem = null) }
+        ownScope.launch {
+            try {
+                val found = withContext(io) { source.creatorPlaylists(page.channel, shelf.next) }
+                change { l ->
+                    val known = l.playlists.mapTo(HashSet()) { it.url }
+                    val add = found.playlists.filter { it.url !in known }
+                    l.copy(playlists = l.playlists + add, next = found.next, end = found.next == null || add.isEmpty(), loading = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                change { it.copy(loading = false, problem = (e as? SourceException)?.message ?: "Their playlists couldn't be loaded: ${e.message ?: e}") }
+            }
+        }
+    }
+
+    /** One of their playlists, its videos in its order. */
+    fun openCreatorPlaylist(playlist: forage.core.source.CreatorPlaylist) {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlist = playlist, playlistVideos = CreatorList()) }
+        loadCreatorVideos()
+    }
+
+    /** Back from a playlist to the list of them. */
+    fun closeCreatorPlaylist() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlist = null, playlistVideos = CreatorList()) }
     }
 
     /** The next page of the list on screen, near its end; nothing while one loads or at the end. */
@@ -1346,10 +1425,18 @@ class AppModel(
     private fun loadCreatorVideos() {
         val page = creatorPage ?: return
         val order = page.order
+        val playlist = page.playlist
         val list = page.list
         if (list.loading || list.end) return
         val first = list.videos.isEmpty()
-        fun change(f: (CreatorList) -> CreatorList) = updateCreator(page) { p -> p.copy(lists = p.lists + (order to f(p.lists[order] ?: CreatorList()))) }
+        // Into the list it was asked for, even if another shows by the time it comes.
+        fun change(f: (CreatorList) -> CreatorList) = updateCreator(page) { p ->
+            when {
+                playlist == null -> p.copy(lists = p.lists + (order to f(p.lists[order] ?: CreatorList())))
+                p.playlist == playlist -> p.copy(playlistVideos = f(p.playlistVideos))
+                else -> p
+            }
+        }
         change { it.copy(loading = true, problem = null) }
         ownScope.launch {
             try {
@@ -1363,7 +1450,9 @@ class AppModel(
                 var found: forage.core.source.CreatorVideos? = null
                 var pages = 0
                 while (pages < EMPTY_PAGES_IN_A_ROW && (pages == 0 || next != null)) {
-                    found = withContext(io) { source.creatorVideos(page.channel, page.name, order, next) }
+                    found = withContext(io) {
+                        if (playlist != null) source.playlistVideos(playlist, next) else source.creatorVideos(page.channel, page.name, order, next)
+                    }
                     add = found.videos.map(::withShortKnown).filter { it.id !in seen && it.id !in rejected && (settings.showShorts || !it.isShort) }
                         .distinctBy { it.id }
                     next = found.next
@@ -1372,10 +1461,16 @@ class AppModel(
                 }
                 if (liked != null) searchLiked = searchLiked + liked
                 change { l -> l.copy(videos = l.videos + add, next = next, end = next == null || add.isEmpty(), loading = false) }
-                if (found!!.name != null || found.avatarUrl != null) {
-                    updateCreator(page) { it.copy(name = found.name ?: it.name, picture = found.avatarUrl ?: it.picture) }
+                val got = found!!
+                if (playlist == null && (got.name != null || got.avatarUrl != null || got.subscribers != null || got.description != null)) {
+                    updateCreator(page) {
+                        it.copy(
+                            name = got.name ?: it.name, picture = got.avatarUrl ?: it.picture,
+                            subscribers = got.subscribers ?: it.subscribers, description = got.description ?: it.description,
+                        )
+                    }
                 }
-                if (pictureOf(page.channel) == null && found.avatarUrl == null) launchQuiet { lookUpPictures(listOf(page.channel)) }
+                if (pictureOf(page.channel) == null && got.avatarUrl == null) launchQuiet { lookUpPictures(listOf(page.channel)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SourceException) {
@@ -1434,7 +1529,8 @@ class AppModel(
             when (outcome) {
                 is FetchOutcome.Fetched -> page.copy(details = outcome.details, loading = false, taggedCreators = taggedCreators(outcome.details.metadata.tags, id))
                 is FetchOutcome.Cached -> page.copy(details = outcome.details, loading = false, taggedCreators = taggedCreators(outcome.details.metadata.tags, id))
-                is FetchOutcome.Unavailable -> page.copy(loading = false, gone = true, problem = outcome.reason)
+                // Started on opening it: the player stops trying too.
+                is FetchOutcome.Unavailable -> page.copy(loading = false, gone = true, problem = outcome.reason, playing = false, playback = null, playbackProblem = null)
                 is FetchOutcome.Failed -> page.copy(loading = false, problem = outcome.error.message ?: "The platform didn't answer")
             }
         }
@@ -3122,6 +3218,11 @@ class AppModel(
             }
             val playback = try {
                 source.playback(id) ?: throw SourceException("${source.forPlatform(id.platform)?.displayName ?: source.displayName} offers nothing Forage can play")
+            } catch (e: SourceException.NotAvailable) {
+                // Members only, private, removed: nothing to try again. The page says why on its
+                // Play button, as when its details said so first ([VideoPage.gone]).
+                updatePage(id) { it.copy(playing = false, playback = null, playbackProblem = null, gone = true, problem = e.message) }
+                return@launchQuiet
             } catch (e: SourceException) {
                 updatePage(id) { it.copy(playbackProblem = e.message ?: "It won't play here") }
                 return@launchQuiet
