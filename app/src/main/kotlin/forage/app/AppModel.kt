@@ -783,7 +783,8 @@ class AppModel(
      */
     fun refreshFeeds(force: Boolean = false) {
         if (checkingFeeds || Capability.CHANNEL_FEED !in source.capabilities) return
-        val due = dueFeeds(if (force) null else java.time.Duration.ofMinutes(FEED_INTERVAL_MINUTES))
+        // Those with a bell first: their notifications shouldn't wait for everyone else.
+        val due = dueFeeds(if (force) null else java.time.Duration.ofMinutes(FEED_INTERVAL_MINUTES)).sortedByDescending { it.bell }
         if (due.isEmpty()) {
             if (force) message = "Nobody to check yet: follow channels from a video's page"
             return
@@ -925,10 +926,14 @@ class AppModel(
 
     /**
      * The check a phone makes in the background for those with a bell (others wait for the next
-     * visit), and the notifications it brings. Blocks until it's done; does nothing while a check runs.
+     * visit), and the notifications it brings. Blocks until it's done. A check already running (a
+     * visit's, which takes those with a bell first) is waited for, a few minutes at most: the
+     * system pauses Forage in the background once this returns, and that check with it.
      */
     suspend fun checkBells() {
-        if (!bellsHere || checkingFeeds || Capability.CHANNEL_FEED !in source.capabilities) return
+        if (!bellsHere || Capability.CHANNEL_FEED !in source.capabilities) return
+        kotlinx.coroutines.withTimeoutOrNull(BELL_WAIT_MILLIS) { while (checkingFeeds) delay(1_000) }
+        if (checkingFeeds) return
         val due = withContext(io) { dueFeeds(java.time.Duration.ofMinutes(BELL_RECHECK_MINUTES)) { it.bell } }
         if (due.isEmpty()) return
         checkingFeeds = true
@@ -1892,10 +1897,13 @@ class AppModel(
         }
 
     /** Loads everything shown on screen. */
-    suspend fun reload() = withContext(io) {
+    suspend fun reload(
+        /** Starts the check of the subscriptions Home's row wants; not when Forage was started only for a check in the background. */
+        refresh: Boolean = true,
+    ) = withContext(io) {
         shortIds = library.shortIds()
         watchedIds = library.watchedIds()
-        if (screen == Screen.HOME) refreshFeeds()
+        if (refresh && screen == Screen.HOME) refreshFeeds()
         loadSources()
         loadProfiles()
         loadRows()
@@ -3695,6 +3703,9 @@ class AppModel(
 
         /** The background check for bells skips those checked this recently (by a visit, say). */
         private const val BELL_RECHECK_MINUTES = 10L
+
+        /** The background check waits this long at most for one already running. */
+        private const val BELL_WAIT_MILLIS = 5 * 60_000L
         /** A pause between two channels, to be gentle with the platform. */
         private const val FEED_PAUSE_MILLIS = 400L
         /** How many videos one "Fetch details" on the queue or a playlist asks for. */

@@ -74,6 +74,8 @@ class ForageApp : Application() {
         if (!shown || warmed === m || loaded.value !== m) return
         warmed = m
         m.warmUp()
+        // The check of the subscriptions the library's loading leaves out until the screens are up.
+        m.refreshFeeds()
         m.watchForUploads()
     }
 
@@ -83,7 +85,9 @@ class ForageApp : Application() {
         if (fromAnotherDevice) opened.sync?.forgetIdentity()
         model = opened
         scope.launch {
-            opened.reload()
+            // Not the subscriptions' check yet: Forage may have been started only for the check
+            // in the background, which the system pauses Forage after (see [screensShown]).
+            opened.reload(refresh = false)
             loaded.value = opened
             opened.sync?.start()
             opened.backUpAutomatically()

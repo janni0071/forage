@@ -54,8 +54,9 @@ class AndroidUploadNotices(
             val picture = upload.pictureUrl?.let(::download)
             val notification = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(upload.creator)
-                .setContentText(upload.video.title)
+                // The video's title first, as the line to read; who it's by under it.
+                .setContentTitle(upload.video.title)
+                .setContentText(upload.creator)
                 .setGroup(GROUP)
                 .setAutoCancel(true)
                 .setContentIntent(opening(upload))

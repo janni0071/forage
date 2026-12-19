@@ -47,7 +47,7 @@ internal object DesktopNotices : UploadNotices {
             add("--hint=string:desktop-entry:$windowClass")
             picture?.let { add("--hint=string:image-path:${it.toURI()}") }
         }
-        val text = listOf(heading(upload), upload.video.title)
+        val text = listOf(upload.video.title, upload.creator)
         val withActions = base + listOf("--action=default=Watch", "--action=watch=Watch", "--wait") + text
         val process = ProcessBuilder(withActions).redirectErrorStream(true).start()
         // Waits as long as the notification is up: till it's clicked, closed, or a day has gone by.
@@ -82,10 +82,8 @@ internal object DesktopNotices : UploadNotices {
             }
         }
         lastLink = upload.link
-        icon.displayMessage(heading(upload), upload.video.title, java.awt.TrayIcon.MessageType.NONE)
+        icon.displayMessage(upload.video.title, upload.creator, java.awt.TrayIcon.MessageType.NONE)
     }
-
-    private fun heading(upload: NewUpload) = "${upload.creator} uploaded"
 
     /** The icon the Linux package installs beside Forage (`/opt/forage/lib/Forage.png`), if this is an installed Forage. */
     private fun appIcon(): File? {

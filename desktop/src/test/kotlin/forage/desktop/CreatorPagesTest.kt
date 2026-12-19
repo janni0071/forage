@@ -177,4 +177,18 @@ class CreatorPagesTest {
         assertTrue(model.following.single().bell)
         assertTrue("notifications are off" in model.message.orEmpty(), model.message)
     }
+
+    @Test
+    fun `started only for the check in the background, Forage checks just those with a bell`() {
+        model.library.follow(wren, "Workshop Wren")
+        model.library.follow(id("UCother"), "Someone Else")
+        model.library.setBell(wren, true)
+        asked.clear()
+        // Loading the library leaves the subscriptions' check for the screens.
+        runBlocking { model.reload(refresh = false) }
+        assertTrue(asked.isEmpty(), asked.toString())
+        runBlocking { model.checkBells() }
+        assertEquals(listOf("feed UCwren"), asked)
+        assertFalse(model.checkingFeeds)
+    }
 }
