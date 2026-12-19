@@ -75,6 +75,25 @@ interface ExtractorSource {
         throw SourceException("$displayName can't list a channel's uploads")
 
     /**
+     * One page of everything a channel (or performer) has uploaded, for their page in Forage: the
+     * newest first, or their most watched. [next] is the [CreatorVideos.next] of the page before,
+     * null for the first. Requires [Capability.CHANNEL_FEED].
+     */
+    fun creatorVideos(channel: PlatformId, name: String?, order: CreatorOrder, next: Any? = null): CreatorVideos =
+        throw SourceException("$displayName can't list a channel's videos")
+
+    /**
+     * One page of a channel's playlists, for its page in Forage; [next] as for [creatorVideos].
+     * Requires [Capability.CREATOR_PLAYLISTS].
+     */
+    fun creatorPlaylists(channel: PlatformId, next: Any? = null): CreatorPlaylists =
+        throw SourceException("$displayName can't list a channel's playlists")
+
+    /** One page of a playlist's videos, in its order; [next] as for [creatorVideos]. Requires [Capability.CREATOR_PLAYLISTS]. */
+    fun playlistVideos(playlist: CreatorPlaylist, next: Any? = null): CreatorVideos =
+        throw SourceException("$displayName can't list a playlist's videos")
+
+    /**
      * The channel (or performer) a pasted link points to, with its name where known; null when it
      * isn't a link to one of this platform's. May ask the platform, e.g. to resolve a handle.
      */
@@ -114,6 +133,9 @@ enum class Capability {
 
     /** [ExtractorSource.shortsFeed]: a feed of upright videos to browse, apart from search. */
     SHORTS_FEED,
+
+    /** [ExtractorSource.creatorPlaylists] and [ExtractorSource.playlistVideos]: a channel's playlists. */
+    CREATOR_PLAYLISTS,
 }
 
 /**
@@ -142,6 +164,30 @@ data class AudioTrack(val url: String, val label: String, val original: Boolean)
 
 /** A channel's latest uploads, newest first, with what the platform says about the channel. */
 data class ChannelFeed(val videos: List<VideoStub>, val name: String? = null, val avatarUrl: String? = null)
+
+/** How a creator's page lists their videos. */
+enum class CreatorOrder { LATEST, POPULAR }
+
+/**
+ * One page of a creator's videos, with what the platform says about them. [next] is whatever the
+ * source needs to find the page after (opaque to callers); null at the end.
+ */
+data class CreatorVideos(
+    val videos: List<VideoStub>,
+    val next: Any? = null,
+    val name: String? = null,
+    val avatarUrl: String? = null,
+    /** How many follow them on the platform, where it says. */
+    val subscribers: Long? = null,
+    /** What they say about themselves, as plain text. */
+    val description: String? = null,
+)
+
+/** A playlist of a channel's: [url] finds it again; [videoCount] where the platform says. */
+data class CreatorPlaylist(val url: String, val title: String, val videoCount: Long?, val thumbnailUrl: String?)
+
+/** One page of a channel's playlists; [next] finds the page after, null at the end. */
+data class CreatorPlaylists(val playlists: List<CreatorPlaylist>, val next: Any? = null)
 
 /** Platform-neutral video model. Platform-specific odds and ends go into [extra]. */
 data class VideoMetadata(
@@ -172,6 +218,8 @@ data class VideoStub(
     val uploadedAt: Instant? = null,
     /** Platforms whose list results carry tags (see [Capability.DESCRIPTIVE_TAGS]). */
     val tags: List<String> = emptyList(),
+    /** How often it was watched, where the list says (often rounded: "1.2M views"). */
+    val views: Long? = null,
 )
 
 data class VideoDetails(val metadata: VideoMetadata, val related: List<VideoStub>)

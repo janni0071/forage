@@ -179,7 +179,7 @@ private fun PhoneApp(model: AppModel, onImport: () -> Unit) {
                 }
             }
             LaunchedEffect(model.screen, model.libraryView, model.searchShown, model.focusSearch) { barShown = true }
-            val withBar = model.videoPage == null
+            val withBar = model.videoPage == null || model.creatorPage != null
             val barOffset by animateDpAsState(if (barShown) 0.dp else 96.dp)
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(hideOnScroll)) {
                 Screens(model, onImport)
@@ -235,6 +235,7 @@ private fun Screens(model: AppModel, onImport: () -> Unit) {
     LibraryDialogs(model)
     // Each screen keeps its scroll position while a video page or another screen is in front.
     val saved = rememberSaveableStateHolder()
+    model.creatorPage?.let { return saved.SaveableStateProvider("creator/${it.channel}/${it.above}") { CreatorScreen(model, it) } }
     model.videoPage?.let { return VideoPageScreen(model, it) }
     val vault = if (model.isPrivate) "private" else "plain"
     if (model.searchShown) return saved.SaveableStateProvider("$vault/search") { SearchScreen(model) }
@@ -549,21 +550,34 @@ private fun StatusToast(model: AppModel, modifier: Modifier) {
     }
 }
 
-/** A player quit with an error: what it said, in full, to read or copy, until it's closed. */
+/**
+ * A player quit with an error: why, in a sentence or two, and what it said under Show details
+ * (the part from a line saying "Details"), to read or copy, until it's closed.
+ */
 @Composable
 private fun PlayerFailureDialog(model: AppModel, text: String) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
+    var details by remember(text) { mutableStateOf(false) }
+    val split = Regex("\n\nDetails\b").find(text)?.range?.first
+    val summary = split?.let { text.substring(0, it) } ?: text
+    val rest = split?.let { text.substring(it).trim() }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { model.playerFailure = null },
         title = { Text("The player couldn't play it") },
         text = {
-            androidx.compose.foundation.text.selection.SelectionContainer {
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                )
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                Text(summary, style = MaterialTheme.typography.bodyMedium)
+                if (rest != null) {
+                    androidx.compose.material3.TextButton(onClick = { details = !details }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text(if (details) "Hide details" else "Show details")
+                    }
+                    if (details) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(rest, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                        }
+                    }
+                }
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { model.playerFailure = null }) { Text("Close") } },

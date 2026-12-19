@@ -83,12 +83,14 @@ fun main(args: Array<String>) {
             model.sync?.start()
             model.backUpAutomatically()
             model.warmUp()
+            // Notifications of new uploads from those with a bell, while Forage is open.
+            model.watchForUploads()
         }
         // Later starts hand over to this one: the window comes to the front and the link opens,
         // in the library on screen (the private vault's while it's unlocked).
         val shown = remember { arrayOfNulls<java.awt.Window>(1) }
         androidx.compose.runtime.DisposableEffect(dir) {
-            val listening = SingleInstance.listen(dir) { message ->
+            fun showAndOpen(message: String) {
                 scope.launch {
                     shown[0]?.let { window ->
                         (window as? java.awt.Frame)?.let { frame -> if (frame.extendedState and java.awt.Frame.ICONIFIED != 0) frame.extendedState = frame.extendedState and java.awt.Frame.ICONIFIED.inv() }
@@ -101,7 +103,13 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-            onDispose { listening?.close() }
+            val listening = SingleInstance.listen(dir, ::showAndOpen)
+            // A notification of a new upload, clicked: its video, the same way.
+            DesktopNotices.onOpen = ::showAndOpen
+            onDispose {
+                listening?.close()
+                DesktopNotices.onOpen = {}
+            }
         }
         // While the private vault is unlocked, it replaces the normal one on screen.
         val active = model.privateModel ?: model

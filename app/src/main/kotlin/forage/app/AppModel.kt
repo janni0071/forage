@@ -42,6 +42,7 @@ import forage.core.source.ExtractorSource
 import forage.core.source.SourceException
 import forage.core.source.VideoStub
 import forage.core.source.Capability
+import forage.core.source.CreatorOrder
 import forage.core.source.Sources
 import forage.source.youtube.YouTubeSource
 import forage.core.vault.VaultDamagedException
@@ -215,6 +216,51 @@ data class VideoPage(
 
 /** Someone a video is by; [id] is null where they can't be followed. */
 data class Creator(val id: PlatformId?, val name: String)
+
+/**
+ * Someone's own page: everything they uploaded, newest first or most watched, a page at a time.
+ * Each order keeps what it loaded, so switching back is instant. It covers the [above] video pages
+ * that were open when it opened; videos opened from it go on top of it.
+ */
+data class CreatorPage(
+    val channel: PlatformId,
+    val name: String,
+    val order: CreatorOrder = CreatorOrder.LATEST,
+    val lists: Map<CreatorOrder, CreatorList> = emptyMap(),
+    val above: Int = 0,
+    /** Their picture, if their page brought one. */
+    val picture: String? = null,
+    /** How many follow them on the platform, and what they say about themselves, where it says. */
+    val subscribers: Long? = null,
+    val description: String? = null,
+    /** True while their playlists show instead of their videos. */
+    val showingPlaylists: Boolean = false,
+    val playlists: CreatorPlaylistList = CreatorPlaylistList(),
+    /** The playlist of theirs open, if one is, and its videos as far as loaded. */
+    val playlist: forage.core.source.CreatorPlaylist? = null,
+    val playlistVideos: CreatorList = CreatorList(),
+) {
+    /** The videos on screen: the open playlist's, else the chosen order's. */
+    val list: CreatorList get() = if (playlist != null) playlistVideos else lists[order] ?: CreatorList()
+}
+
+/** A creator's playlists as far as loaded, as [CreatorList] is for videos. */
+data class CreatorPlaylistList(
+    val playlists: List<forage.core.source.CreatorPlaylist> = emptyList(),
+    val next: Any? = null,
+    val end: Boolean = false,
+    val loading: Boolean = false,
+    val problem: String? = null,
+)
+
+/** One order of a creator's videos as far as loaded: [next] finds the page after, null with [end]. */
+data class CreatorList(
+    val videos: List<VideoStub> = emptyList(),
+    val next: Any? = null,
+    val end: Boolean = false,
+    val loading: Boolean = false,
+    val problem: String? = null,
+)
 
 /** A long-running task. [total] is null when progress can't be counted. */
 data class Job(val label: String, val done: Int = 0, val total: Int? = null, val detail: String = "")
@@ -756,11 +802,8 @@ class AppModel(
      */
     fun refreshFeeds(force: Boolean = false) {
         if (checkingFeeds || Capability.CHANNEL_FEED !in source.capabilities) return
-        val cutoff = Instant.now().minus(java.time.Duration.ofMinutes(FEED_INTERVAL_MINUTES))
-        // One that's gone is asked again weekly, in case it comes back.
-        val goneCutoff = Instant.now().minus(java.time.Duration.ofDays(7))
-        val due = library.following().filter { force || (it.checkedAt?.isBefore(if (it.gone != null) goneCutoff else cutoff) ?: true) }
-            .filter { source.forPlatform(it.channel.platform)?.capabilities?.contains(Capability.CHANNEL_FEED) == true }
+        // Those with a bell first: their notifications shouldn't wait for everyone else.
+        val due = dueFeeds(if (force) null else java.time.Duration.ofMinutes(FEED_INTERVAL_MINUTES)).sortedByDescending { it.bell }
         if (due.isEmpty()) {
             if (force) message = "Nobody to check yet: follow channels from a video's page"
             return
@@ -769,48 +812,154 @@ class AppModel(
         if (force) pictureAttempt++
         launchQuiet {
             try {
-                inBackground(if (due.size == 1) "Checking 1 channel for new uploads" else "Checking ${due.size} channels for new uploads") {
-                    var failed = 0
-                    var blocked: String? = null
-                    for ((i, channel) in due.withIndex()) {
-                        if (i > 0) delay(FEED_PAUSE_MILLIS)
-                        try {
-                            val feed = source.channelFeed(channel.channel, channel.name)
-                            // With Shorts shown, the channel's Shorts tab too (its videos tab leaves them out).
-                            val shorts = if (settings.showShorts) {
-                                // Only dated ones: without a date, one would count as uploaded when found
-                                // (the tab gives none, and those its RSS feed doesn't date are older).
-                                runCatching { source.channelShorts(channel.channel, channel.name) }.getOrDefault(emptyList())
-                                    .filter { it.uploadedAt != null }.take(SHORTS_PER_CHANNEL)
-                            } else emptyList()
-                            shorts.forEach { library.noteShort(it.id, true) }
-                            if (shorts.isNotEmpty()) shortIds = shortIds + shorts.map { it.id }
-                            library.storeFeed(channel.channel, feed.copy(videos = feed.videos + shorts), keep = 30 + shorts.size)
-                        } catch (e: SourceException.Blocked) {
-                            // The platform is refusing for now; the rest can wait for the next check.
-                            blocked = e.message
-                            break
-                        } catch (e: SourceException.NotAvailable) {
-                            // Removed or terminated: shown as gone, and asked again only now and then.
-                            library.markGone(channel.channel, e.cause?.message ?: e.message ?: "No longer available")
-                        } catch (e: SourceException) {
-                            failed++
-                        }
-                        if (i % 5 == 4) loadUploads()
-                    }
-                    loadUploads()
-                    following = library.following()
-                    // Those whose feed brings no picture (performers) get theirs from their page.
-                    lookUpPictures(following.filter { it.avatarUrl == null && it.gone == null }.map { it.channel }, force)
-                    when {
-                        blocked != null -> message = "Stopped checking subscriptions: $blocked"
-                        failed > 0 && force -> message = "Couldn't check $failed of ${due.size} channels; the rest are up to date"
-                        force -> message = if (newUploads == 0) "No new uploads" else if (newUploads == 1) "1 new upload" else "$newUploads new uploads"
-                    }
-                }
+                checkFeeds(due, force)
             } finally {
                 checkingFeeds = false
             }
+        }
+    }
+
+    /**
+     * Those followed whose uploads are due a look: not checked within [interval] (null: all of them).
+     * One that's gone is asked again weekly, in case it comes back.
+     */
+    private fun dueFeeds(interval: java.time.Duration?, only: (FollowedChannel) -> Boolean = { true }): List<FollowedChannel> {
+        val cutoff = interval?.let { Instant.now().minus(it) }
+        val goneCutoff = Instant.now().minus(java.time.Duration.ofDays(7))
+        return library.following().filter(only)
+            .filter { cutoff == null || (it.checkedAt?.isBefore(if (it.gone != null) goneCutoff else cutoff) ?: true) }
+            .filter { source.forPlatform(it.channel.platform)?.capabilities?.contains(Capability.CHANNEL_FEED) == true }
+    }
+
+    private suspend fun checkFeeds(due: List<FollowedChannel>, force: Boolean) {
+        inBackground(if (due.size == 1) "Checking 1 channel for new uploads" else "Checking ${due.size} channels for new uploads") {
+            var failed = 0
+            var blocked: String? = null
+            val ring = ArrayList<NewUpload>()
+            for ((i, channel) in due.withIndex()) {
+                if (i > 0) delay(FEED_PAUSE_MILLIS)
+                try {
+                    val feed = source.channelFeed(channel.channel, channel.name)
+                    // With Shorts shown, the channel's Shorts tab too (its videos tab leaves them out).
+                    val shorts = if (settings.showShorts) {
+                        // Only dated ones: without a date, one would count as uploaded when found
+                        // (the tab gives none, and those its RSS feed doesn't date are older).
+                        runCatching { source.channelShorts(channel.channel, channel.name) }.getOrDefault(emptyList())
+                            .filter { it.uploadedAt != null }.take(SHORTS_PER_CHANNEL)
+                    } else emptyList()
+                    shorts.forEach { library.noteShort(it.id, true) }
+                    if (shorts.isNotEmpty()) shortIds = shortIds + shorts.map { it.id }
+                    val found = library.storeFeed(channel.channel, feed.copy(videos = feed.videos + shorts), keep = 30 + shorts.size)
+                    if (channel.bell && bellsHere) ring += ringFor(channel, feed.name, found)
+                } catch (e: SourceException.Blocked) {
+                    // The platform is refusing for now; the rest can wait for the next check.
+                    blocked = e.message
+                    break
+                } catch (e: SourceException.NotAvailable) {
+                    // Removed or terminated: shown as gone, and asked again only now and then.
+                    library.markGone(channel.channel, e.cause?.message ?: e.message ?: "No longer available")
+                } catch (e: SourceException) {
+                    failed++
+                }
+                if (i % 5 == 4) loadUploads()
+            }
+            loadUploads()
+            following = library.following()
+            if (ring.isNotEmpty()) platform.uploadNotices?.takeIf { it.allowed }?.show(ring.sortedByDescending { it.video.uploadedAt })
+            // Those whose feed brings no picture (performers) get theirs from their page.
+            lookUpPictures(following.filter { it.avatarUrl == null && it.gone == null }.map { it.channel }, force)
+            when {
+                blocked != null -> message = "Stopped checking subscriptions: $blocked"
+                failed > 0 && force -> message = "Couldn't check $failed of ${due.size} channels; the rest are up to date"
+                force -> message = if (newUploads == 0) "No new uploads" else if (newUploads == 1) "1 new upload" else "$newUploads new uploads"
+            }
+        }
+    }
+
+    /**
+     * What a check found that rings [channel]'s bell: videos it hadn't listed before, uploaded in
+     * the last few days (one made public long after it went up isn't news), and not Shorts.
+     */
+    private fun ringFor(channel: FollowedChannel, feedName: String?, found: List<VideoStub>): List<NewUpload> {
+        val recent = Instant.now().minus(java.time.Duration.ofDays(BELL_MAX_AGE_DAYS))
+        val rejected = profiles.entries(profile, VideoState.NOT_INTERESTED).mapTo(HashSet()) { it.video }
+        return found.filter { !it.isShort && it.id !in shortIds && it.id !in rejected && (it.uploadedAt == null || it.uploadedAt!!.isAfter(recent)) }
+            .map { v ->
+                val creator = channel.name ?: feedName ?: v.channelName ?: "Someone you follow"
+                NewUpload(v, creator, source.thumbnailUrl(v.id, large = true), source.watchUrl(v.id))
+            }
+    }
+
+    // Bells: a notification when someone followed uploads
+
+    /** Whether bells ring here: not in the private vault, whose notifications would show what's in it. */
+    val bellsHere: Boolean get() = !isPrivate
+
+    /** Rings a bell for [channel] when they upload, or stops; asks for notifications first where the system wants that. */
+    fun toggleBell(channel: PlatformId) {
+        if (!bellsHere) return
+        val on = following.firstOrNull { it.channel == channel }?.bell != true
+        fun set() = launchQuiet {
+            library.setBell(channel, on)
+            following = library.following()
+            platform.uploadNotices?.checkInBackground(following.any { it.bell && it.gone == null })
+        }
+        val name = following.firstOrNull { it.channel == channel }?.name ?: "them"
+        val notices = platform.uploadNotices
+        if (!on) {
+            set()
+            message = "No more notifications for $name"
+            return
+        }
+        if (notices == null) {
+            set()
+            message = "Bell on for $name. This device can't show notifications, but your others will"
+            return
+        }
+        notices.ask { allowed ->
+            set()
+            message = if (allowed) "You'll get a notification when $name uploads"
+            else "Bell on for $name, but notifications are off for Forage: allow them in the system's settings"
+        }
+    }
+
+    private var watchingUploads = false
+
+    /**
+     * While Forage runs, looks for new uploads every half hour when someone has a bell, so their
+     * notifications come without visiting Subscriptions (a computer's only way: it notifies only
+     * while open). Started once, for the main library.
+     */
+    fun watchForUploads() {
+        if (!bellsHere || watchingUploads) return
+        watchingUploads = true
+        ownScope.launch {
+            while (true) {
+                val bells = following.any { it.bell && it.gone == null }
+                platform.uploadNotices?.checkInBackground(bells)
+                if (bells) refreshFeeds()
+                delay(FEED_INTERVAL_MINUTES * 60_000)
+            }
+        }
+    }
+
+    /**
+     * The check a phone makes in the background for those with a bell (others wait for the next
+     * visit), and the notifications it brings. Blocks until it's done. A check already running (a
+     * visit's, which takes those with a bell first) is waited for, a few minutes at most: the
+     * system pauses Forage in the background once this returns, and that check with it.
+     */
+    suspend fun checkBells() {
+        if (!bellsHere || Capability.CHANNEL_FEED !in source.capabilities) return
+        kotlinx.coroutines.withTimeoutOrNull(BELL_WAIT_MILLIS) { while (checkingFeeds) delay(1_000) }
+        if (checkingFeeds) return
+        val due = withContext(io) { dueFeeds(java.time.Duration.ofMinutes(BELL_RECHECK_MINUTES)) { it.bell } }
+        if (due.isEmpty()) return
+        checkingFeeds = true
+        try {
+            withContext(io) { checkFeeds(due, force = false) }
+        } finally {
+            checkingFeeds = false
         }
     }
 
@@ -825,12 +974,14 @@ class AppModel(
     }
 
     /** Whether Back has somewhere to go inside the app: a video page, search results or a library list. */
-    val canGoBack: Boolean get() = (welcome != null && !welcome!!.first) || playerFullscreen || videoPage != null || searchShown || (screen == Screen.LIBRARY && libraryView != LibraryView.HUB)
+    val canGoBack: Boolean get() = (welcome != null && !welcome!!.first) || playerFullscreen || creatorPage != null || videoPage != null || searchShown || (screen == Screen.LIBRARY && libraryView != LibraryView.HUB)
 
     fun back() {
         when {
             welcome != null && !welcome!!.first -> welcomeBack()
             playerFullscreen -> playerFullscreen = false
+            creatorPage?.playlist != null -> closeCreatorPlaylist()
+            creatorPage != null -> closeCreator()
             videoPage != null -> closeVideo()
             searchShown -> searchShown = false
             screen == Screen.LIBRARY && libraryView == LibraryView.PLAYLIST && reorderingPlaylist -> reorderingPlaylist = false
@@ -1063,7 +1214,7 @@ class AppModel(
         /** Starts it too, where Forage plays videos itself ([playsOnOpen]). */
         play: Boolean = playsOnOpen,
     ) {
-        if (videoPage?.id == id) return
+        if (videoPage?.id == id && creatorPage == null) return
         // Only the page on screen plays.
         videoStack = videoStack.map { if (it.playing) it.copy(playing = false, playback = null) else it } +
             VideoPage(id, title, channel, channelName, durationSeconds, uploadedAt, loading = true, aspect = shapes[id])
@@ -1149,11 +1300,190 @@ class AppModel(
     fun closeVideo() {
         playerFullscreen = false
         if (videoStack.isNotEmpty()) videoStack = videoStack.dropLast(1)
+        // A creator's page opened over the video closed goes with it.
+        if (creatorStack.any { it.above > videoStack.size }) creatorStack = creatorStack.filter { it.above <= videoStack.size }
     }
 
     fun closeAllVideos() {
         playerFullscreen = false
         if (videoStack.isNotEmpty()) videoStack = emptyList()
+        if (creatorStack.isNotEmpty()) creatorStack = emptyList()
+    }
+
+    // Creators' pages
+
+    /** Creators' pages opened, oldest first, each over the video pages open when it opened. */
+    var creatorStack by mutableStateOf<List<CreatorPage>>(emptyList())
+        private set
+
+    /** The creator's page on screen: the last opened, unless videos opened from it are on top. */
+    val creatorPage: CreatorPage? get() = creatorStack.lastOrNull()?.takeIf { it.above >= videoStack.size }
+
+    /** Whether [channel]'s videos can be listed on a page of theirs here. */
+    fun hasCreatorPage(channel: PlatformId?): Boolean =
+        channel != null && source.forPlatform(channel.platform)?.capabilities?.contains(Capability.CHANNEL_FEED) == true
+
+    /** Opens someone's page, with their latest videos. */
+    fun openCreator(channel: PlatformId, name: String?) {
+        if (!hasCreatorPage(channel)) return
+        if (creatorPage?.channel == channel) return
+        playerFullscreen = false
+        // Only the page on screen plays.
+        videoStack = videoStack.map { if (it.playing) it.copy(playing = false, playback = null) else it }
+        val known = following.firstOrNull { it.channel == channel }
+        creatorStack = creatorStack + CreatorPage(channel, name ?: known?.name ?: "Channel", above = videoStack.size)
+        loadCreatorVideos()
+    }
+
+    fun openCreator(creator: Creator) = creator.id?.let { openCreator(it, creator.name) }
+
+    fun closeCreator() {
+        if (creatorStack.isNotEmpty()) creatorStack = creatorStack.dropLast(1)
+    }
+
+    /** Their newest videos or their most watched; loads the first page of an order not loaded yet. */
+    fun creatorOrder(order: CreatorOrder) {
+        val page = creatorPage ?: return
+        if (page.order == order && !page.showingPlaylists) return
+        updateCreator(page) { it.copy(order = order, showingPlaylists = false, playlist = null) }
+        if (page.lists[order] == null) loadCreatorVideos()
+    }
+
+    /** Whether [channel]'s playlists can be listed on their page. */
+    fun hasCreatorPlaylists(channel: PlatformId): Boolean =
+        source.forPlatform(channel.platform)?.capabilities?.contains(Capability.CREATOR_PLAYLISTS) == true
+
+    /** Their playlists instead of their videos; the first page loads the first time. */
+    fun showCreatorPlaylists() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(showingPlaylists = true, playlist = null) }
+        if (page.playlists.playlists.isEmpty() && !page.playlists.end) loadCreatorPlaylists()
+    }
+
+    /** The next page of their playlists, near the end of those shown. */
+    fun moreCreatorPlaylists() {
+        val shelf = creatorPage?.takeIf { it.showingPlaylists && it.playlist == null }?.playlists ?: return
+        if (shelf.loading || shelf.end || shelf.problem != null || shelf.playlists.isEmpty()) return
+        loadCreatorPlaylists()
+    }
+
+    fun retryCreatorPlaylists() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlists = it.playlists.copy(problem = null)) }
+        loadCreatorPlaylists()
+    }
+
+    private fun loadCreatorPlaylists() {
+        val page = creatorPage ?: return
+        val shelf = page.playlists
+        if (shelf.loading || shelf.end) return
+        fun change(f: (CreatorPlaylistList) -> CreatorPlaylistList) = updateCreator(page) { it.copy(playlists = f(it.playlists)) }
+        change { it.copy(loading = true, problem = null) }
+        ownScope.launch {
+            try {
+                val found = withContext(io) { source.creatorPlaylists(page.channel, shelf.next) }
+                change { l ->
+                    val known = l.playlists.mapTo(HashSet()) { it.url }
+                    val add = found.playlists.filter { it.url !in known }
+                    l.copy(playlists = l.playlists + add, next = found.next, end = found.next == null || add.isEmpty(), loading = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                change { it.copy(loading = false, problem = (e as? SourceException)?.message ?: "Their playlists couldn't be loaded: ${e.message ?: e}") }
+            }
+        }
+    }
+
+    /** One of their playlists, its videos in its order. */
+    fun openCreatorPlaylist(playlist: forage.core.source.CreatorPlaylist) {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlist = playlist, playlistVideos = CreatorList()) }
+        loadCreatorVideos()
+    }
+
+    /** Back from a playlist to the list of them. */
+    fun closeCreatorPlaylist() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(playlist = null, playlistVideos = CreatorList()) }
+    }
+
+    /** The next page of the list on screen, near its end; nothing while one loads or at the end. */
+    fun moreCreatorVideos() {
+        val list = creatorPage?.list ?: return
+        if (list.loading || list.end || list.problem != null || list.videos.isEmpty()) return
+        loadCreatorVideos()
+    }
+
+    /** Tries the list on screen again after it failed. */
+    fun retryCreatorVideos() {
+        val page = creatorPage ?: return
+        updateCreator(page) { it.copy(lists = it.lists + (it.order to it.list.copy(problem = null))) }
+        loadCreatorVideos()
+    }
+
+    private fun loadCreatorVideos() {
+        val page = creatorPage ?: return
+        val order = page.order
+        val playlist = page.playlist
+        val list = page.list
+        if (list.loading || list.end) return
+        val first = list.videos.isEmpty()
+        // Into the list it was asked for, even if another shows by the time it comes.
+        fun change(f: (CreatorList) -> CreatorList) = updateCreator(page) { p ->
+            when {
+                playlist == null -> p.copy(lists = p.lists + (order to f(p.lists[order] ?: CreatorList())))
+                p.playlist == playlist -> p.copy(playlistVideos = f(p.playlistVideos))
+                else -> p
+            }
+        }
+        change { it.copy(loading = true, problem = null) }
+        ownScope.launch {
+            try {
+                val liked = if (first) withContext(io) { profiles.entries(profile, VideoState.LIKED).mapTo(HashSet()) { it.video } } else null
+                val rejected = withContext(io) { profiles.entries(profile, VideoState.NOT_INTERESTED).mapTo(HashSet()) { it.video } }
+                val seen = list.videos.mapTo(HashSet()) { it.id }
+                // A page can bring nothing to show (all Shorts, all seen, or on the private site
+                // all someone else's): the next one then, a few at most, so the list moves on.
+                var next = list.next
+                var add = emptyList<VideoStub>()
+                var found: forage.core.source.CreatorVideos? = null
+                var pages = 0
+                while (pages < EMPTY_PAGES_IN_A_ROW && (pages == 0 || next != null)) {
+                    found = withContext(io) {
+                        if (playlist != null) source.playlistVideos(playlist, next) else source.creatorVideos(page.channel, page.name, order, next)
+                    }
+                    add = found.videos.map(::withShortKnown).filter { it.id !in seen && it.id !in rejected && (settings.showShorts || !it.isShort) }
+                        .distinctBy { it.id }
+                    next = found.next
+                    pages++
+                    if (add.isNotEmpty()) break
+                }
+                if (liked != null) searchLiked = searchLiked + liked
+                change { l -> l.copy(videos = l.videos + add, next = next, end = next == null || add.isEmpty(), loading = false) }
+                val got = found!!
+                if (playlist == null && (got.name != null || got.avatarUrl != null || got.subscribers != null || got.description != null)) {
+                    updateCreator(page) {
+                        it.copy(
+                            name = got.name ?: it.name, picture = got.avatarUrl ?: it.picture,
+                            subscribers = got.subscribers ?: it.subscribers, description = got.description ?: it.description,
+                        )
+                    }
+                }
+                if (pictureOf(page.channel) == null && got.avatarUrl == null) launchQuiet { lookUpPictures(listOf(page.channel)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SourceException) {
+                change { it.copy(loading = false, problem = e.message ?: "Their videos couldn't be loaded") }
+            } catch (e: Throwable) {
+                change { it.copy(loading = false, problem = "Their videos couldn't be loaded: ${e.message ?: e}") }
+            }
+        }
+    }
+
+    /** Changes the page opened for [page]'s creator at [page]'s place, if it's still open. */
+    private fun updateCreator(page: CreatorPage, change: (CreatorPage) -> CreatorPage) {
+        creatorStack = creatorStack.map { if (it.channel == page.channel && it.above == page.above) change(it) else it }
     }
 
     /** Fetches the details again after they failed to load. */
@@ -1199,7 +1529,8 @@ class AppModel(
             when (outcome) {
                 is FetchOutcome.Fetched -> page.copy(details = outcome.details, loading = false, taggedCreators = taggedCreators(outcome.details.metadata.tags, id))
                 is FetchOutcome.Cached -> page.copy(details = outcome.details, loading = false, taggedCreators = taggedCreators(outcome.details.metadata.tags, id))
-                is FetchOutcome.Unavailable -> page.copy(loading = false, gone = true, problem = outcome.reason)
+                // Started on opening it: the player stops trying too.
+                is FetchOutcome.Unavailable -> page.copy(loading = false, gone = true, problem = outcome.reason, playing = false, playback = null, playbackProblem = null)
                 is FetchOutcome.Failed -> page.copy(loading = false, problem = outcome.error.message ?: "The platform didn't answer")
             }
         }
@@ -1279,9 +1610,8 @@ class AppModel(
 
     /** Follows a channel or performer of the video on screen, or stops following them. */
     fun toggleFollow(creator: Creator) {
-        val page = videoPage ?: return
         val id = creator.id ?: return
-        val follow = id !in page.following
+        val follow = following.none { it.channel == id }
         // Every open page with them follows along.
         fun apply() {
             videoStack = videoStack.map { p ->
@@ -1289,6 +1619,8 @@ class AppModel(
             }
         }
         apply()
+        // Their page shows it at once too.
+        following = if (follow) following + FollowedChannel(id, creator.name, followedAt = Instant.now()) else following.filter { it.channel != id }
         launchQuiet {
             if (follow) library.follow(id, creator.name) else library.unfollow(id)
             loadHome()
@@ -1661,10 +1993,13 @@ class AppModel(
         }
 
     /** Loads everything shown on screen. */
-    suspend fun reload() = withContext(io) {
+    suspend fun reload(
+        /** Starts the check of the subscriptions Home's row wants; not when Forage was started only for a check in the background. */
+        refresh: Boolean = true,
+    ) = withContext(io) {
         shortIds = library.shortIds()
         watchedIds = library.watchedIds()
-        if (screen == Screen.HOME) refreshFeeds()
+        if (refresh && screen == Screen.HOME) refreshFeeds()
         loadSources()
         loadProfiles()
         loadRows()
@@ -2538,6 +2873,7 @@ class AppModel(
     /** Not interested in a search result (swiped away): off the results, with Undo, then a negative example. */
     fun notInterestedFromSearch(stub: VideoStub) = removeWithUndo(stub.id, "Marked not interested") {
         searchResults = searchResults.filter { it.id != stub.id }
+        creatorStack = creatorStack.map { p -> p.copy(lists = p.lists.mapValues { (_, l) -> l.copy(videos = l.videos.filter { it.id != stub.id }) }) }
         searchLiked = searchLiked - stub.id
         topicsCurrent = false
         launchQuiet {
@@ -2882,6 +3218,11 @@ class AppModel(
             }
             val playback = try {
                 source.playback(id) ?: throw SourceException("${source.forPlatform(id.platform)?.displayName ?: source.displayName} offers nothing Forage can play")
+            } catch (e: SourceException.NotAvailable) {
+                // Members only, private, removed: nothing to try again. The page says why on its
+                // Play button, as when its details said so first ([VideoPage.gone]).
+                updatePage(id) { it.copy(playing = false, playback = null, playbackProblem = null, gone = true, problem = e.message) }
+                return@launchQuiet
             } catch (e: SourceException) {
                 updatePage(id) { it.copy(playbackProblem = e.message ?: "It won't play here") }
                 return@launchQuiet
@@ -3454,6 +3795,18 @@ class AppModel(
         private const val AWAY_SECONDS = 15L
         /** Subscriptions are checked at most this often, unless asked. */
         private const val FEED_INTERVAL_MINUTES = 30L
+
+        /** A creator's page asks for at most this many pages in a row that bring nothing to show. */
+        private const val EMPTY_PAGES_IN_A_ROW = 5
+
+        /** A bell rings for videos uploaded at most this long before they were found. */
+        private const val BELL_MAX_AGE_DAYS = 3L
+
+        /** The background check for bells skips those checked this recently (by a visit, say). */
+        private const val BELL_RECHECK_MINUTES = 10L
+
+        /** The background check waits this long at most for one already running. */
+        private const val BELL_WAIT_MILLIS = 5 * 60_000L
         /** A pause between two channels, to be gentle with the platform. */
         private const val FEED_PAUSE_MILLIS = 400L
         /** How many videos one "Fetch details" on the queue or a playlist asks for. */

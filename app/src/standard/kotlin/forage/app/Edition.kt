@@ -8,7 +8,7 @@ object Edition {
     fun releaseFile(version: String, mobile: Boolean, windows: Boolean = false) = when {
         mobile -> "forage-$version.apk"
         windows -> "forage-$version.msi"
-        else -> "forage_${version}_amd64.deb"
+        else -> "forage-$version.deb"
     }
 
     val vaultSite: VaultSite? = null

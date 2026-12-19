@@ -3,6 +3,8 @@ package forage.source.pornhub
 import forage.core.PlatformId
 import forage.core.source.Capability
 import forage.core.source.ChannelFeed
+import forage.core.source.CreatorOrder
+import forage.core.source.CreatorVideos
 import forage.core.source.Playback
 import forage.core.source.ExtractorSource
 import forage.core.source.SourceException
@@ -96,7 +98,7 @@ class PornhubSource(
             throw apiError(json, "search '$query'", notFoundIsGone = false)
         }
         return videos.mapNotNull { (it as? JsonObject)?.let(::parse) }.map {
-            VideoStub(it.id, it.title, channel = null, it.channelName, it.durationSeconds, isShort = false, it.uploadedAt, it.tags)
+            VideoStub(it.id, it.title, channel = null, it.channelName, it.durationSeconds, isShort = false, it.uploadedAt, it.tags, views = it.extra["viewCount"]?.toLongOrNull())
         }
     }
 
@@ -107,35 +109,76 @@ class PornhubSource(
      * among the newest), keeping only videos that list the performer or carry their name as a tag.
      */
     override fun channelFeed(channel: PlatformId, name: String?): ChannelFeed {
-        require(channel.platform == platform) { "Not a $displayName performer: $channel" }
-        val performer = name?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw SourceException("Following someone on $displayName needs their name")
-        val wanted = performer.lowercase()
-        val asTag = setOf(wanted, wanted.replace(' ', '-'), wanted.replace(" ", ""))
-        fun find(vararg params: Pair<String, String>): List<VideoStub> {
-            val json = request("videos of $performer", "search", *params)
-            val videos = json["videos"] as? JsonArray ?: run {
-                if (isNotFound(json)) return emptyList()
-                throw apiError(json, "videos of $performer", notFoundIsGone = false)
-            }
-            return videos.mapNotNull { (it as? JsonObject) }
-                .filter { v ->
-                    v.names("pornstars", "pornstar_name").any { it.lowercase() == wanted } ||
-                        v.names("tags", "tag_name").any { it.lowercase() in asTag }
-                }
-                .mapNotNull(::parse)
-                .map { VideoStub(it.id, it.title, channel = null, it.channelName ?: performer, it.durationSeconds, isShort = false, it.uploadedAt, it.tags) }
-        }
+        val performer = performerName(channel, name)
         val found = LinkedHashMap<PlatformId, VideoStub>()
         fun add(videos: List<VideoStub>) = videos.forEach { found.putIfAbsent(it.id, it) }
-        add(find("stars[]" to performer, "ordering" to "newest"))
-        if (found.size < ENOUGH_UPLOADS) add(find("search" to performer, "ordering" to "newest"))
+        add(performerPage(performer, "stars[]" to performer, "ordering" to "newest").videos)
+        if (found.size < ENOUGH_UPLOADS) add(performerPage(performer, "search" to performer, "ordering" to "newest").videos)
         var page = 1
         while (found.size < ENOUGH_UPLOADS && page <= RELEVANCE_PAGES) {
-            add(find("search" to performer, "page" to "$page"))
+            add(performerPage(performer, "search" to performer, "page" to "$page").videos)
             page++
         }
         return ChannelFeed(found.values.sortedByDescending { it.uploadedAt }, name = performer)
+    }
+
+    /**
+     * A page of a performer's videos, newest or most viewed first: the API's performer filter, or
+     * where it knows nobody by that name (amateur models), a search for the name, keeping the
+     * videos that list them or carry their name as a tag. Pages go on while the API has more.
+     */
+    override fun creatorVideos(channel: PlatformId, name: String?, order: CreatorOrder, next: Any?): CreatorVideos {
+        val performer = performerName(channel, name)
+        val ordering = if (order == CreatorOrder.POPULAR) "mostviewed" else "newest"
+        val at = next as? PerformerPage ?: PerformerPage(byName = false, page = 1)
+        fun load(p: PerformerPage) = performerPage(
+            performer,
+            (if (p.byName) "search" else "stars[]") to performer, "ordering" to ordering, "page" to "${p.page}",
+        )
+        var place = at
+        var found = load(place)
+        // Nobody listed by that name: their name as a search instead, from the start.
+        if (!at.byName && at.page == 1 && found.videos.isEmpty()) {
+            place = PerformerPage(byName = true, page = 1)
+            found = load(place)
+        }
+        val more = found.listed > 0 && place.page < MAX_PERFORMER_PAGES
+        return CreatorVideos(found.videos, next = if (more) place.copy(page = place.page + 1) else null, name = performer)
+    }
+
+    /** Where the next page of a performer's videos is: which way they're found, and the page. */
+    private data class PerformerPage(val byName: Boolean, val page: Int)
+
+    /** The videos of one answer that are the performer's, and how many the answer listed in all. */
+    private class Found(val videos: List<VideoStub>, val listed: Int)
+
+    private fun performerName(channel: PlatformId, name: String?): String {
+        require(channel.platform == platform) { "Not a $displayName performer: $channel" }
+        return name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw SourceException("Following someone on $displayName needs their name")
+    }
+
+    private fun performerPage(performer: String, vararg params: Pair<String, String>): Found {
+        val wanted = performer.lowercase()
+        val asTag = setOf(wanted, wanted.replace(' ', '-'), wanted.replace(" ", ""))
+        val json = request("videos of $performer", "search", *params)
+        val videos = json["videos"] as? JsonArray ?: run {
+            if (isNotFound(json)) return Found(emptyList(), 0)
+            throw apiError(json, "videos of $performer", notFoundIsGone = false)
+        }
+        val theirs = videos.mapNotNull { (it as? JsonObject) }
+            .filter { v ->
+                v.names("pornstars", "pornstar_name").any { it.lowercase() == wanted } ||
+                    v.names("tags", "tag_name").any { it.lowercase() in asTag }
+            }
+            .mapNotNull(::parse)
+            .map {
+                VideoStub(
+                    it.id, it.title, channel = null, it.channelName ?: performer, it.durationSeconds, isShort = false, it.uploadedAt, it.tags,
+                    views = it.extra["viewCount"]?.toLongOrNull(),
+                )
+            }
+        return Found(theirs, videos.size)
     }
 
     /** A link to a performer's (or model's, or channel's) page: followed by the name the page is named after. */
@@ -358,6 +401,9 @@ class PornhubSource(
 
         /** How many pages of a name search by relevance a performer's feed may look through. */
         private const val RELEVANCE_PAGES = 2
+
+        /** A performer's page goes this many pages deep at most (each has up to 30 or so). */
+        private const val MAX_PERFORMER_PAGES = 100
 
         /**
          * A performer as something to follow: the site has no ids for them in its API, only names,

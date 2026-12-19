@@ -388,35 +388,30 @@ private const val MAX_CREATORS = 6
 
 @Composable
 private fun CreatorRow(model: AppModel, creator: Creator, following: Boolean) {
-    val c = MaterialTheme.colorScheme
     val name = creator.name
+    val opens = model.hasCreatorPage(creator.id)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        // Their picture where it's known: for those you follow, from their channel page.
-        Avatar(model, name, model.pictureOf(creator.id), 40.dp)
-        Spacer(Modifier.width(12.dp))
-        // The name takes the room, so Follow buttons line up at the right, one under the other.
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // Their picture and name open their page, with all their videos.
+        Row(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(20.dp))
+                .then(if (opens) Modifier.clickable { model.openCreator(creator) }.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Their picture where it's known: for those you follow, from their channel page.
+            Avatar(model, name, model.pictureOf(creator.id), 40.dp)
+            Spacer(Modifier.width(12.dp))
+            // The name takes the room, so Follow buttons line up at the right, one under the other.
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (opens) Text("All their videos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (creator.id != null) {
-            Spacer(Modifier.width(16.dp))
-            Box(
-                Modifier
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (following) c.surfaceContainerHigh else c.onSurface)
-                    .clickable { model.toggleFollow(creator) }
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (following) "Following" else "Follow",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (following) c.onSurface else c.surface,
-                )
-            }
+            Spacer(Modifier.width(8.dp))
+            FollowControls(model, creator, following, bell = model.following.any { it.channel == creator.id && it.bell })
         }
     }
 }

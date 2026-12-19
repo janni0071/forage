@@ -74,6 +74,13 @@ class MainActivity : ComponentActivity() {
 
     /** The system file picker for the shared screens (the catalogue import, for one). */
     private var picked: ((Uri) -> Unit)? = null
+    /** Waiting for the answer to "Allow notifications?" (a bell switched on). */
+    private var notificationAnswer: ((Boolean) -> Unit)? = null
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationAnswer?.invoke(granted)
+        notificationAnswer = null
+    }
+
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val then = picked
         picked = null
@@ -120,6 +127,7 @@ class MainActivity : ComponentActivity() {
         if (isFinishing) {
             app.platform.picker = null
             app.platform.saver = null
+            app.platform.notificationAsker = null
             if (app.platform.activity?.get() === this) app.platform.activity = null
             videos.release()
         }
@@ -241,6 +249,12 @@ class MainActivity : ComponentActivity() {
             saved = then
             saveFile.launch(name)
         }
+        app.platform.notificationAsker = { then ->
+            notificationAnswer = then
+            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        // Now the recommendation models load (not for a check in the background).
+        app.screensShown()
         setContent {
             val model = app.model ?: return@setContent
             val active = model.privateModel ?: model

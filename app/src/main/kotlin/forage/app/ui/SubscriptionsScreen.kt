@@ -94,6 +94,7 @@ fun SubscriptionsScreen(model: AppModel) {
                 model.managingFollowing -> item { ManageList(model) }
                 else -> {
                     item { People(model) }
+                    following.firstOrNull { it.channel == channel }?.let { f -> item(key = "creator") { Narrowed(model, f) } }
                     if (shortUploads.isNotEmpty()) item(key = "shorts") {
                         ShortsShelf(
                             model, shortUploads.map { u -> ShortItem(u.video.id, u.video.title, u.video.channelName, u.video.durationSeconds, { model.showVideo(u.video) }) },
@@ -200,6 +201,27 @@ private fun People(model: AppModel) {
     }
 }
 
+/** With the list narrowed to one of them: their name, their bell, and the way to all their videos. */
+@Composable
+private fun Narrowed(model: AppModel, f: FollowedChannel) {
+    val c = MaterialTheme.colorScheme
+    val name = f.name ?: f.channel.id
+    Row(
+        Modifier.fillMaxWidth().widthIn(max = 720.dp).padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(14.dp)).background(c.surfaceContainer).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (model.bellsHere) {
+            BellButton(f.bell) { model.toggleBell(f.channel) }
+            Spacer(Modifier.width(8.dp))
+        }
+        if (model.hasCreatorPage(f.channel)) {
+            Button(onClick = { model.openCreator(f.channel, f.name) }, shape = RoundedCornerShape(18.dp)) { Text("All videos") }
+        }
+    }
+}
+
 @Composable
 private fun UploadRow(model: AppModel, upload: Upload, saved: Boolean) {
     val v = upload.video
@@ -248,7 +270,11 @@ private fun ManageList(model: AppModel) {
             ) {
                 Avatar(model, s.name ?: "?", model.pictureOf(s.channel), 44.dp)
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
+                // Their name opens their page.
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                        .then(if (s.gone == null && model.hasCreatorPage(s.channel)) Modifier.clickable { model.openCreator(s.channel, s.name) }.pointerHoverIcon(PointerIcon.Hand) else Modifier),
+                ) {
                     Text(s.name ?: s.channel.id, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Why someone shows a letter, where Forage knows: the way to tell what to fix.
                     val missing = if (s.gone == null) model.missingPicture(s.channel) else null
@@ -265,6 +291,10 @@ private fun ManageList(model: AppModel) {
                     )
                 }
                 Spacer(Modifier.width(12.dp))
+                if (s.channel in followed && s.gone == null && model.bellsHere) {
+                    BellButton(following.firstOrNull { it.channel == s.channel }?.bell == true) { model.toggleBell(s.channel) }
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (s.channel in followed) {
                     OutlinedButton(onClick = { model.unfollow(s.channel) }, shape = RoundedCornerShape(18.dp)) { Text("Following") }
                 } else {

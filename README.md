@@ -15,7 +15,9 @@ like, with the reason for each pick. No account, no server, no tracking.
   topics your likes fall into, each with why it was picked. Nothing plays by itself and there's no
   endless feed. The model behind it runs on your device.
 - **Your library, no account.** Watch history, likes, playlists, a watch-later queue,
-  subscriptions with their new uploads, and where you left off in each video.
+  subscriptions with their new uploads, and where you left off in each video. Every creator has a
+  page with all their videos, newest or most popular first, and a bell for a notification when
+  they upload.
 - **Bring your YouTube along.** Import from Google Takeout, or from NewPipe, FreeTube or LibreTube.
 - **Play it your way.** On Android, videos play right in Forage, without ads. On Linux, in mpv
   (Forage sets it up in one click), FreeTube or your browser.
@@ -44,7 +46,7 @@ everything.
 | | Standard | Full |
 | --- | --- | --- |
 | Android (15 or newer, 64-bit ARM) | `forage-<version>.apk` | `forage-full-<version>.apk` |
-| Linux with `apt` (Debian, Ubuntu, Pop!_OS…), 64-bit | `forage_<version>_amd64.deb` | `forage-full_<version>_amd64.deb` |
+| Linux with `apt` (Debian, Ubuntu, Pop!_OS…), 64-bit | `forage-<version>.deb` | `forage-full-<version>.deb` |
 | Windows 10 and 11, 64-bit (preview) | `forage-<version>.msi` | `forage-full-<version>.msi` |
 
 **Android:** download the APK on your phone and open it. Android asks once to allow installing apps
@@ -53,7 +55,7 @@ from your browser.
 **Linux:** open the package with your software installer, or:
 
 ```bash
-sudo apt install ./forage_<version>_amd64.deb
+sudo apt install ./forage-<version>.deb
 ```
 
 **Windows (preview):** open the installer. It installs Forage for your user only, without admin

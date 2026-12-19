@@ -218,4 +218,17 @@ class SubscriptionFeedTest {
         store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("a", 1))))
         assertEquals(listOf("a"), store.uploads().map { it.video.id.id })
     }
+
+    @Test
+    fun `a check tells which uploads are new, none at the first, and the bell is kept per channel`() {
+        store.follow(id("UCwren"), "Workshop Wren")
+        val first = store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("a", 1), video("b", 3))))
+        assertEquals(emptyList(), first)
+        val second = store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("c", 0), video("a", 1), video("b", 3))))
+        assertEquals(listOf("c"), second.map { it.id.id })
+        assertEquals(emptyList(), store.storeFeed(id("UCwren"), forage.core.source.ChannelFeed(listOf(video("c", 0), video("a", 1)))))
+        assertEquals(listOf(false), store.following().map { it.bell })
+        store.setBell(id("UCwren"), true)
+        assertEquals(listOf(true), store.following().map { it.bell })
+    }
 }

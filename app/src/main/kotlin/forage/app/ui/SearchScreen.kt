@@ -121,12 +121,14 @@ fun SearchScreen(model: AppModel) {
 
 /** One result: the picture to tap (or hold for a preview), what it is, and Play, Like, Later and Playlist. */
 @Composable
-private fun ResultCard(model: AppModel, stub: VideoStub, liked: Boolean, saved: Boolean) {
+fun ResultCard(
+    model: AppModel, stub: VideoStub, liked: Boolean, saved: Boolean,
+    meta: String = listOfNotNull(stub.channelName, formatAge(stub.uploadedAt), "Short".takeIf { stub.isShort }).joinToString("  ·  "),
+) {
     val like = VideoAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked) { model.likeFromSearch(stub) }
     val save = VideoAction(if (saved) Icons.Filled.WatchLater else Icons.Outlined.WatchLater, if (saved) "Saved for later" else "Save for later", saved) { model.toggleLater(stub) }
     val playlist = VideoAction(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to a playlist") { model.openAddToPlaylist(listOf(stub.id)) }
     val notInterested = VideoAction(Icons.Outlined.Block, "Not interested") { model.notInterestedFromSearch(stub) }
-    val meta = listOfNotNull(stub.channelName, formatAge(stub.uploadedAt), "Short".takeIf { stub.isShort }).joinToString("  ·  ")
     // On a phone: a full-width card, its actions in the ⋮ menu and as swipes.
     if (LocalCompact.current) {
         return VideoCard(

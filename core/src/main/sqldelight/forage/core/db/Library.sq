@@ -45,7 +45,8 @@ CREATE TABLE subscription (
     avatar_url TEXT,
     checked_at INTEGER,      -- when its uploads were last looked up
     seen_at INTEGER,         -- uploads after this are new; set at the first check, so its back catalogue isn't
-    gone TEXT                -- why the platform no longer has the channel, when it doesn't
+    gone TEXT,               -- why the platform no longer has the channel, when it doesn't
+    bell INTEGER AS kotlin.Boolean NOT NULL DEFAULT 0  -- a notification when they upload
 );
 
 -- A vault's own preferences, kept inside it (encrypted with the private vault).
@@ -322,6 +323,12 @@ UPDATE subscription SET
     name = coalesce(:name, name),
     avatar_url = coalesce(:avatar_url, avatar_url)
 WHERE channel_id = :channel_id;
+
+setSubscriptionBell:
+UPDATE subscription SET bell = :bell WHERE channel_id = :channel_id;
+
+selectSubscriptionVideoIds:
+SELECT video_id FROM subscription_video WHERE channel_id = ?;
 
 markSubscriptionGone:
 UPDATE subscription SET gone = :reason, checked_at = :now WHERE channel_id = :channel_id;
