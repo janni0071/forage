@@ -37,7 +37,12 @@ class EmbeddedMpv(
     private val startAt: Long?,
     private val events: Events,
     private val log: File? = null,
+    /** More options for mpv (for checks: what it logs). */
+    private val extraArgs: List<String> = emptyList(),
 ) {
+    /** For checks: the lines heard on the listening connection, and the answers to commands sent on Windows. */
+    @Volatile internal var heard = 0
+    internal val answers = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** What mpv says, on threads of its own. */
     interface Events {
         fun position(seconds: Double, duration: Double) {}
@@ -90,7 +95,7 @@ class EmbeddedMpv(
             "--input-default-bindings=yes",
             "--input-vo-keyboard=yes",
             "--quiet",
-        ) + listOfNotNull(startAt?.takeIf { it > 0 }?.let { "--start=$it" }) + source
+        ) + extraArgs + listOfNotNull(startAt?.takeIf { it > 0 }?.let { "--start=$it" }) + source
         val builder = ProcessBuilder(args).redirectErrorStream(true)
         if (mpv != null) MpvSetup.prepare(builder)
         val started = runCatching { builder.start() }.getOrElse {
@@ -163,6 +168,7 @@ class EmbeddedMpv(
                     val deadline = System.currentTimeMillis() + 5_000
                     while (System.currentTimeMillis() < deadline) {
                         val answer = file.readLine() ?: break
+                        answers += answer
                         if ("\"request_id\":$id" in answer.replace(" ", "")) break
                     }
                 }
@@ -219,6 +225,7 @@ class EmbeddedMpv(
     }
 
     internal fun handle(line: String) {
+        heard++
         val message = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return
         when (message["event"]?.jsonPrimitive?.contentOrNull) {
             "property-change" -> {
