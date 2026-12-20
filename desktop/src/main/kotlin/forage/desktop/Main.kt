@@ -182,6 +182,10 @@ fun main(args: Array<String>) {
             surface.awtScale = base.density
             // mpv's picture would cover a dialog: it steps aside while one is open.
             surface.covered = active.dialogOpen
+            // A dialog closed: nothing keeps the keys (the button that opened it would take Space
+            // again, opening it anew), so they go to the video playing in the window.
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            LaunchedEffect(active.dialogOpen) { if (!active.dialogOpen) focus.clearFocus(force = true) }
             // The video filling the screen: the window too, back to how it was after.
             val placementBefore = remember { arrayOfNulls<androidx.compose.ui.window.WindowPlacement>(1) }
             LaunchedEffect(active.playerFullscreen) {

@@ -72,6 +72,13 @@ interface VideoSurface {
         modifier: Modifier,
     )
 
+    /**
+     * True while the picture isn't there yet and the page shows its own in its place (the
+     * thumbnail and a spinner): a computer's player, whose picture covers anything drawn where it
+     * is, stays out of sight until the video moves. Android's player shows its own loading.
+     */
+    val starting: Boolean get() = false
+
     /** Lets go of the player: nothing plays any more. */
     fun release()
 }
@@ -129,18 +136,24 @@ private fun PlayerFrame(model: AppModel, page: VideoPage, modifier: Modifier) {
                 if (model.showThumbnails) Box(Modifier.fillMaxSize().alpha(0.4f)) { ThumbnailImage(model, page.id, large = true) }
                 CircularProgressIndicator(color = Color.White)
             }
-            else -> surface.Player(
-                playback,
-                fullscreen = false,
-                startAt = page.playFrom,
-                expectedSeconds = page.shownDuration,
-                onFullscreen = { model.playerFullscreen = it },
-                onProblem = { model.playbackFailed(page.id, it) },
-                onEnded = {},
-                onPosition = { seconds, duration -> model.notePosition(page.id, seconds, duration) },
-                onShape = { model.noteShape(page.id, it) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            else -> {
+                surface.Player(
+                    playback,
+                    fullscreen = false,
+                    startAt = page.playFrom,
+                    expectedSeconds = page.shownDuration,
+                    onFullscreen = { model.playerFullscreen = it },
+                    onProblem = { model.playbackFailed(page.id, it) },
+                    onEnded = {},
+                    onPosition = { seconds, duration -> model.notePosition(page.id, seconds, duration) },
+                    onShape = { model.noteShape(page.id, it) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (surface.starting) {
+                    if (model.showThumbnails) Box(Modifier.fillMaxSize().alpha(0.4f)) { ThumbnailImage(model, page.id, large = true) }
+                    CircularProgressIndicator(color = Color.White)
+                }
+            }
         }
         // YouTube's dubbed tracks: the original plays first, the others are a tap away.
         val tracks = playback?.audioTracks.orEmpty()
@@ -203,5 +216,6 @@ fun FullscreenPlayer(model: AppModel) {
             onShape = { model.noteShape(page.id, it) },
             modifier = Modifier.fillMaxSize(),
         )
+        if (surface.starting) CircularProgressIndicator(color = Color.White)
     }
 }

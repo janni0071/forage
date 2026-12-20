@@ -51,6 +51,10 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     /** Where the player area is: all of it, and the part in sight (window pixels); null while no page shows one. */
     private var area by mutableStateOf<Pair<Rect, Rect>?>(null)
 
+    /** True from starting a video until its picture moves (at most [STARTING_MILLIS]): the page shows its own meanwhile. */
+    override var starting by mutableStateOf(false)
+        private set
+
     /** True while a dialog is open over the page: the picture steps aside (it would cover it), the sound plays on. */
     var covered by mutableStateOf(false)
 
@@ -119,6 +123,9 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     private fun start(playback: Playback, startAt: Long?) {
         stopPlaying()
         playing = playback
+        starting = true
+        // Never hidden for good: a video paused before its picture came (or that never says so) shows anyway.
+        javax.swing.Timer(STARTING_MILLIS) { if (playing === playback) starting = false }.apply { isRepeats = false }.start()
         Thread({
             // The canvas has its native window once the host has shown it.
             var wid: Long? = null
@@ -152,15 +159,18 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
             if (paused && m.duration > 0) current { onPosition(m.seconds.toLong(), m.duration.toLong()) }
         }
         override fun ended() = current { onEnded() }
+        override fun started() = ui { if (playing === playback) starting = false }
         override fun shape(aspect: Float) = current { onShape(aspect) }
         override fun fullscreen() = current { onFullscreen(!fullscreen) }
         override fun escape() = current { if (fullscreen) onFullscreen(false) }
         override fun failed(summary: String, details: String) = current {
+            starting = false
             onProblem(summary + if (details.isNotBlank()) "\n\n$details" else "")
         }
     }
 
     private fun stopPlaying() {
+        starting = false
         mpv?.stop()
         mpv = null
         playing = null
@@ -194,22 +204,30 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     fun Host() {
         val (all, seen) = area ?: (Rect.Zero to Rect.Zero)
         val density = LocalDensity.current
-        val shown = seen.width >= 1f && seen.height >= 1f && !covered
+        val inSight = seen.width >= 1f && seen.height >= 1f
+        // Stepping aside (a dialog open, or the video still starting): a pixel in the area's corner
+        // rather than out of sight. mpv draws nothing into a window that was hidden when it
+        // started (seen: the sound and the position went on, the picture stayed black), so its
+        // window is never hidden while a video is on the page.
+        val aside = covered || starting
         SideEffect {
+            if (aside) canvas.setBounds(0, 0, 1, 1)
             // Inside the panel the canvas keeps the whole area's size, offset by what's cut off.
-            canvas.setBounds(
+            else canvas.setBounds(
                 ((all.left - seen.left) / awtScale).roundToInt(), ((all.top - seen.top) / awtScale).roundToInt(),
                 (all.width / awtScale).roundToInt().coerceAtLeast(1), (all.height / awtScale).roundToInt().coerceAtLeast(1),
             )
-            panel.isVisible = shown
+            panel.isVisible = inSight
         }
         SwingPanel(
             background = Color.Black,
             factory = { panel },
-            modifier = if (shown) {
-                Modifier.offset { IntOffset(seen.left.roundToInt(), seen.top.roundToInt()) }
+            modifier = when {
+                !inSight -> Modifier.size(1.dp)
+                aside -> Modifier.offset { IntOffset(seen.left.roundToInt(), seen.top.roundToInt()) }.size(1.dp)
+                else -> Modifier.offset { IntOffset(seen.left.roundToInt(), seen.top.roundToInt()) }
                     .size(with(density) { seen.width.toDp() }, with(density) { seen.height.toDp() })
-            } else Modifier.size(1.dp),
+            },
         )
     }
 
@@ -217,6 +235,7 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
 
     private companion object {
         const val HANDOVER_MILLIS = 400
+        const val STARTING_MILLIS = 20_000
         const val REPORT_EVERY_MILLIS = 2_000L
     }
 }

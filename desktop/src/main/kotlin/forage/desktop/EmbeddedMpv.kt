@@ -50,6 +50,8 @@ class EmbeddedMpv(
         fun position(seconds: Double, duration: Double) {}
         fun paused(paused: Boolean) {}
         fun ended() {}
+        /** The picture moves: it has started (or carried on after starting part-way). */
+        fun started() {}
         /** Its picture's shape (width over height), once known. */
         fun shape(aspect: Float) {}
         /** The full-screen key or a double click (mpv can't fill the screen from inside Forage's window). */
@@ -308,6 +310,16 @@ class EmbeddedMpv(
         }
     }
 
+    /** The first position heard, and whether [Events.started] was said. */
+    private var firstPosition: Double? = null
+    private var told = false
+
+    private fun moving() {
+        if (told) return
+        told = true
+        events.started()
+    }
+
     internal fun handle(line: String) {
         heard++
         val message = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return
@@ -318,6 +330,9 @@ class EmbeddedMpv(
                     "time-pos" -> data?.doubleOrNull?.let {
                         seconds = it
                         if (!started && it > 0) started = true
+                        // Moving on from where it first was: the picture is there.
+                        val first = firstPosition ?: it.also { f -> firstPosition = f }
+                        if (it != first) moving()
                         if (duration > 0) events.position(it, duration)
                     }
                     "duration" -> data?.doubleOrNull?.let { duration = it }
@@ -326,6 +341,8 @@ class EmbeddedMpv(
                     "video-params/aspect" -> data?.doubleOrNull?.takeIf { it > 0 }?.let { events.shape(it.toFloat()) }
                 }
             }
+            // mpv says it's playing (from the start, or after going to where it was left off).
+            "playback-restart" -> moving()
             "client-message" -> when ((message["args"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull) {
                 "forage-fullscreen" -> events.fullscreen()
                 "forage-escape" -> events.escape()
