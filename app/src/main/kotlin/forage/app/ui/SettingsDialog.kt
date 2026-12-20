@@ -236,7 +236,7 @@ private fun PlaybackPage(model: AppModel) {
     Column {
         if (model.platform.players.isNotEmpty()) {
             Intro(
-                if (Player.IN_APP in model.platform.players) "Play videos here, on their page, or hand them to another app (LibreTube, NewPipe, a browser)."
+                if (model.platform.isMobile && Player.IN_APP in model.platform.players) "Play videos here, on their page, or hand them to another app (LibreTube, NewPipe, a browser)."
                 else "Where videos open. Forage only finds and organizes them.",
             )
             // Checking for players starts small processes: once per opening, and after installing.
@@ -246,6 +246,13 @@ private fun PlaybackPage(model: AppModel) {
             val site = model.vaultSite
             if (model.isPrivate && site != null && model.player == Player.FREETUBE) {
                 Hint("FreeTube plays YouTube only: ${site.name} videos open in the browser. mpv plays both, without the website.")
+            }
+            if (!model.platform.isMobile && model.player == Player.IN_APP) {
+                Hint(
+                    "A preview: videos play on their page, in Forage's window, through mpv (so it needs mpv set up). mpv's own " +
+                        "controls show over the video; Space pauses, the arrows skip 5 seconds, F or a double click fills the screen, Escape leaves it. " +
+                        "Menus and dialogs show over a playing video once Forage has been restarted.",
+                )
             }
             MpvSetupCard(model)
             // On a phone, Forage's own player can go on with Forage out of sight; never in the private vault.
@@ -279,7 +286,7 @@ private fun PlaybackPage(model: AppModel) {
         if (!model.platform.isMobile) BrowserButtonCard()
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
-        if (model.isPrivate && model.vaultSite != null && Player.IN_APP in model.platform.players) {
+        if (model.isPrivate && model.vaultSite != null && model.platform.isMobile && Player.IN_APP in model.platform.players) {
             Section("Ads", null)
             SwitchRow(
                 title = "Block ads in the player",

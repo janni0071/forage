@@ -134,7 +134,8 @@ fun PlayerChoice(model: AppModel) {
     val parts = model.playerParts
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (p in model.platform.players) {
-            val recommended = p == Player.MPV || p == Player.IN_APP
+            // A computer's own player (mpv inside Forage's window) is a preview for now: mpv's window stays the one to pick.
+            val recommended = p == Player.MPV || (p == Player.IN_APP && model.platform.isMobile)
             val canSetUp = p == Player.MPV && problems[p] != null && parts.any { !it.ready && it.installable }
             PlayerCard(p, problems[p], model.player == p, Modifier.weight(1f).fillMaxHeight(), recommended = recommended, canSetUp = canSetUp) {
                 if (canSetUp) model.setUpPlayer() else model.choosePlayer(p)

@@ -1,0 +1,219 @@
+package forage.desktop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import forage.app.ui.VideoSurface
+import forage.core.source.Playback
+import forage.desktop.EmbeddedMpv
+import forage.desktop.nativeWindow
+import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
+
+/**
+ * Forage's own player on a computer: mpv inside Forage's window ([EmbeddedMpv]). mpv draws into a
+ * native window (an AWT `Canvas`), and a native window can't move from one place in Compose to
+ * another without being made anew (which mpv's `--wid` can't follow). So the one canvas lives in
+ * [Host], laid over the whole window, and goes where the page's player area is ([Player] says
+ * where, every time it moves): the video page and full screen show the same mpv. The canvas sits
+ * in a panel the size of the part of the player area that's in sight, so scrolling cuts the video
+ * off instead of squeezing it.
+ */
+class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : VideoSurface {
+    private val canvas = java.awt.Canvas().apply { background = java.awt.Color.BLACK }
+    private val panel = javax.swing.JPanel(null).apply {
+        background = java.awt.Color.BLACK
+        add(canvas)
+    }
+
+    /** Where the player area is: all of it, and the part in sight (window pixels); null while no page shows one. */
+    private var area by mutableStateOf<Pair<Rect, Rect>?>(null)
+
+    /** Window pixels per AWT unit (the screen's scale, without Forage's own zoom). */
+    var awtScale: Float = 1f
+
+    private var mpv: EmbeddedMpv? = null
+    private var playing: Playback? = null
+    private var callbacks: Callbacks? = null
+    private var claims = 0
+    private var lastReport = 0L
+
+    private class Callbacks(
+        val fullscreen: Boolean,
+        val onFullscreen: (Boolean) -> Unit,
+        val onProblem: (String) -> Unit,
+        val onEnded: () -> Unit,
+        val onPosition: (Long, Long) -> Unit,
+        val onShape: (Float) -> Unit,
+    )
+
+    /** Whether a video plays here now: keys then go to it. */
+    val active: Boolean get() = mpv != null && area != null
+
+    @Composable
+    override fun Player(
+        playback: Playback,
+        fullscreen: Boolean,
+        startAt: Long?,
+        expectedSeconds: Long?,
+        onFullscreen: (Boolean) -> Unit,
+        onProblem: (String) -> Unit,
+        onEnded: () -> Unit,
+        onPosition: (seconds: Long, duration: Long) -> Unit,
+        onShape: (Float) -> Unit,
+        modifier: Modifier,
+    ) {
+        SideEffect { callbacks = Callbacks(fullscreen, onFullscreen, onProblem, onEnded, onPosition, onShape) }
+        // Black where the video goes; the canvas in [Host] covers it.
+        Box(
+            modifier.background(Color.Black).onGloballyPositioned { c ->
+                val at = c.positionInWindow()
+                val all = Rect(at.x, at.y, at.x + c.size.width, at.y + c.size.height)
+                area = all to c.boundsInWindow()
+            },
+        )
+        DisposableEffect(playback) {
+            claims++
+            if (playing != playback) start(playback, startAt)
+            onDispose {
+                claims--
+                // The page and full screen hand over to each other: the video carries on. Only
+                // when neither shows it for a moment does it stop.
+                SwingUtilities.invokeLater {
+                    javax.swing.Timer(HANDOVER_MILLIS) {
+                        if (claims == 0) {
+                            area = null
+                            stopPlaying()
+                        }
+                    }.apply { isRepeats = false }.start()
+                }
+            }
+        }
+    }
+
+    private fun start(playback: Playback, startAt: Long?) {
+        stopPlaying()
+        playing = playback
+        Thread({
+            // The canvas has its native window once the host has shown it.
+            var wid: Long? = null
+            repeat(50) {
+                wid = nativeWindow(canvas)
+                if (wid != null || playing !== playback) return@repeat
+                Thread.sleep(100)
+            }
+            if (playing !== playback) return@Thread
+            val id = wid ?: return@Thread ui { callbacks?.onProblem?.invoke("Forage's window has no place mpv can draw in here") }
+            val session = EmbeddedMpv(id, playback, startAt, events(playback), log())
+            ui {
+                if (playing === playback) {
+                    mpv = session
+                    session.start()
+                }
+            }
+        }, "mpv-embedded-start").apply { isDaemon = true }.start()
+    }
+
+    private fun events(playback: Playback) = object : EmbeddedMpv.Events {
+        private fun current(block: Callbacks.() -> Unit) = ui { if (playing === playback) callbacks?.block() }
+        override fun position(seconds: Double, duration: Double) {
+            val now = System.currentTimeMillis()
+            if (now - lastReport < REPORT_EVERY_MILLIS) return
+            lastReport = now
+            current { onPosition(seconds.toLong(), duration.toLong()) }
+        }
+        override fun paused(paused: Boolean) {
+            val m = mpv ?: return
+            if (paused && m.duration > 0) current { onPosition(m.seconds.toLong(), m.duration.toLong()) }
+        }
+        override fun ended() = current { onEnded() }
+        override fun shape(aspect: Float) = current { onShape(aspect) }
+        override fun fullscreen() = current { onFullscreen(!fullscreen) }
+        override fun escape() = current { if (fullscreen) onFullscreen(false) }
+        override fun failed(summary: String, details: String) = current {
+            onProblem(summary + if (details.isNotBlank()) "\n\n$details" else "")
+        }
+    }
+
+    private fun stopPlaying() {
+        mpv?.stop()
+        mpv = null
+        playing = null
+    }
+
+    override fun release() = stopPlaying()
+
+    /**
+     * Keys for the video while it shows and nothing else took them (a text field): Space or K
+     * pauses, the arrows go back and on 5 seconds (J and L 10), F fills the screen, M mutes.
+     */
+    fun key(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        val m = mpv ?: return false
+        if (area == null || event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+        if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        when (event.key) {
+            androidx.compose.ui.input.key.Key.Spacebar, androidx.compose.ui.input.key.Key.K -> m.command("cycle", "pause")
+            androidx.compose.ui.input.key.Key.DirectionLeft -> m.command("seek", -5)
+            androidx.compose.ui.input.key.Key.DirectionRight -> m.command("seek", 5)
+            androidx.compose.ui.input.key.Key.J -> m.command("seek", -10)
+            androidx.compose.ui.input.key.Key.L -> m.command("seek", 10)
+            androidx.compose.ui.input.key.Key.M -> m.command("cycle", "mute")
+            androidx.compose.ui.input.key.Key.F -> callbacks?.let { it.onFullscreen(!it.fullscreen) }
+            else -> return false
+        }
+        return true
+    }
+
+    /** The canvas, over the whole window, where the page's player area is; out of sight while there's none. */
+    @Composable
+    fun Host() {
+        val (all, seen) = area ?: (Rect.Zero to Rect.Zero)
+        val density = LocalDensity.current
+        val shown = seen.width >= 1f && seen.height >= 1f
+        SideEffect {
+            // Inside the panel the canvas keeps the whole area's size, offset by what's cut off.
+            canvas.setBounds(
+                ((all.left - seen.left) / awtScale).roundToInt(), ((all.top - seen.top) / awtScale).roundToInt(),
+                (all.width / awtScale).roundToInt().coerceAtLeast(1), (all.height / awtScale).roundToInt().coerceAtLeast(1),
+            )
+            panel.isVisible = shown
+        }
+        SwingPanel(
+            background = Color.Black,
+            factory = { panel },
+            modifier = if (shown) {
+                Modifier.offset { IntOffset(seen.left.roundToInt(), seen.top.roundToInt()) }
+                    .size(with(density) { seen.width.toDp() }, with(density) { seen.height.toDp() })
+            } else Modifier.size(1.dp),
+        )
+    }
+
+    private fun ui(block: () -> Unit) = SwingUtilities.invokeLater(block)
+
+    private companion object {
+        const val HANDOVER_MILLIS = 400
+        const val REPORT_EVERY_MILLIS = 2_000L
+    }
+}

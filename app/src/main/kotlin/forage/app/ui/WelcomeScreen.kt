@@ -131,7 +131,7 @@ private fun ColumnScope.Hello(model: AppModel) {
     Feature(Icons.Outlined.AutoAwesome, "Recommendations when you ask", "Discover suggests videos from what you like, only when you open it. No endless feed.")
     Feature(
         Icons.Outlined.PlayCircle, "Your player",
-        if (Player.IN_APP in model.platform.players) "Videos play right here, without ads, or in another app you choose."
+        if (model.platform.isMobile && Player.IN_APP in model.platform.players) "Videos play right here, without ads, or in another app you choose."
         else "Videos play in mpv, FreeTube or your browser, whichever you like.",
     )
     UpdateSwitch(model)
@@ -488,7 +488,7 @@ private fun ColumnScope.VaultExtras(model: AppModel) {
             }
         }
     }
-    if (Player.IN_APP in model.platform.players) {
+    if (model.platform.isMobile && Player.IN_APP in model.platform.players) {
         if (model.vaultSite != null) Extra(
             Icons.Outlined.Block, "Ads stay out",
             "Videos play right here, and the player isn't let to load ads, so they start at once. Settings, Playback, can turn that off.",

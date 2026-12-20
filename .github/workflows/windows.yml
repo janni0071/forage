@@ -43,6 +43,13 @@ jobs:
           FORAGE_TEST_MPV: "1"
         run: ./gradlew :core:test :source-youtube:test :source-pornhub:test :embedding-onnx:test :desktop:test --continue
 
+      - name: Play a video inside a window (Forage's own player, mpv embedded)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          ./gradlew :desktop:embedCheck "-Pshot=$PWD\out\embed-check.png"
+
       - name: Build the installer (Forage Full)
         if: ${{ !cancelled() }}
         run: ./gradlew :desktop:packageReleaseMsi

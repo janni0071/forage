@@ -52,6 +52,10 @@ compose.desktop {
         jvmArgs += listOf("-Xmx3g")
         // Lets Forage name its window after its menu entry, so the taskbar shows its icon and name (WindowClass.kt).
         jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // The native window mpv draws into, inside Forage's (NativeWindow.kt): AWT's peers
+        // (Windows' own on Windows; each package is built on the system it's for).
+        jvmArgs += listOf("--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+        if ("win" in System.getProperty("os.name").lowercase()) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED")
         // Java's foreign function interface (a preview in Java 21), for switching ONNX Runtime's
         // telemetry off before it loads (ProcessEnvironment.kt).
         jvmArgs += listOf("--enable-preview", "--enable-native-access=ALL-UNNAMED")
@@ -236,4 +240,18 @@ tasks.register("packageReleaseDebFile") {
         out.get().asFile.parentFile.mkdirs()
         providers.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, out.get().asFile.path) }.result.get()
     }
+}
+
+
+// Forage's own player on a computer, checked for real where there's a screen (the Windows workflow):
+// gradle :desktop:embedCheck -Pshot=FILE. mpv must be on the PATH.
+tasks.register<JavaExec>("embedCheck") {
+    mainClass = "forage.desktop.EmbedCheckKt"
+    classpath = sourceSets["test"].runtimeClasspath
+    jvmArgs(
+        "--add-exports=java.desktop/sun.awt=ALL-UNNAMED",
+        "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        "--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED",
+    )
+    args(providers.gradleProperty("shot").getOrElse("build/embed-check.png"))
 }

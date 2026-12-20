@@ -3227,7 +3227,7 @@ class AppModel(
                 updatePage(id) { it.copy(playbackProblem = e.message ?: "It won't play here") }
                 return@launchQuiet
             }
-            updatePage(id) { it.copy(playback = playback) }
+            updatePage(id) { it.copy(playback = playback.copy(watchUrl = playback.watchUrl ?: source.watchUrl(id))) }
         }
     }
 
