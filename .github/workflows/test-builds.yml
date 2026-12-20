@@ -49,7 +49,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y fakeroot
 
       - name: Build Forage Full (Android and Linux)
-        run: ./gradlew :android:assembleFullRelease :desktop:packageReleaseDebFile
+        # The package one step above the release it's built on (0.23.0+test.42), so it installs as an update.
+        run: ./gradlew :android:assembleFullRelease :desktop:packageReleaseDebFile "-PdebVersionSuffix=test.${{ github.run_number }}"
 
       - name: Collect the files
         run: |

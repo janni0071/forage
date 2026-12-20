@@ -205,18 +205,25 @@ tasks.register<JavaExec>("readmeScreenshots") {
 tasks.register("packageReleaseDebFile") {
     dependsOn("packageDeb")
     val other = if (edition == "full") "forage" else "forage-full"
-    val version = project.version.toString()
+    // A test build's package says so (-PdebVersionSuffix=test.42: 0.23.0+test.42), one step above
+    // the release it's built on: apt then takes it as an update rather than the same version again,
+    // and the next release is above every test build.
+    val version = project.version.toString() + (providers.gradleProperty("debVersionSuffix").orNull?.let { "+$it" } ?: "")
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     val out = layout.buildDirectory.file("release/${debName}-${version}.deb")
     // Made again whenever packageDeb's package changes (without inputs, an existing file counted as up to date).
     inputs.dir(debDir)
+    inputs.property("version", version)
     outputs.file(out)
     doLast {
         val deb = debDir.get().asFile.listFiles { f -> f.name.startsWith("${debName}_") && f.name.endsWith(".deb") }.orEmpty().single()
         val work = temporaryDir.resolve("root").apply { deleteRecursively() }
         providers.exec { commandLine("dpkg-deb", "-R", deb.path, work.path) }.result.get()
         val control = work.resolve("DEBIAN/control")
-        control.writeText(control.readText().trimEnd() + "\nConflicts: $other\nReplaces: $other\n")
+        control.writeText(
+            control.readText().trimEnd().lines().joinToString("\n") { if (it.startsWith("Version:")) "Version: $version" else it } +
+                "\nConflicts: $other\nReplaces: $other\n",
+        )
         // The menu entry names the window it belongs to (the name WindowClass.kt gives it), so the
         // taskbar shows Forage's icon and name rather than Java's.
         val entry = work.resolve("opt/$debName/lib/$debName-Forage.desktop")
