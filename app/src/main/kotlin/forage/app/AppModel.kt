@@ -378,9 +378,11 @@ class AppModel(
             }
             playerProblems = problems
             playerParts = parts
-            if (playerSetupProblem == null && parts.all { it.ready } && problems[Player.MPV] == null) {
-                if (player == Player.BROWSER || settings.player == null || problems[player] != null) choosePlayer(Player.MPV)
-                message = "mpv is ready: no ads, and Forage remembers where you stopped"
+            val best = platform.recommendedPlayer
+            if (playerSetupProblem == null && parts.all { it.ready } && problems[best] == null) {
+                if (player == Player.BROWSER || settings.player == null || problems[player] != null) choosePlayer(best)
+                message = if (player == Player.IN_APP) "mpv is ready: videos play right here, without ads, and Forage remembers where you stopped"
+                else "mpv is ready: no ads, and Forage remembers where you stopped"
             }
         }
     }

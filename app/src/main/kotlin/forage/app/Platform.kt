@@ -36,6 +36,15 @@ interface Platform {
     /** The players offered in Settings; empty where the system picks the app. */
     val players: List<Player>
 
+    /**
+     * The player to recommend, and to choose by itself once it's set up: Forage's own on a phone,
+     * mpv on a computer unless the platform says otherwise.
+     */
+    val recommendedPlayer: Player get() = if (isMobile) Player.IN_APP else Player.MPV
+
+    /** Players offered but not yet tried widely on this platform: labelled "Experimental". */
+    val experimentalPlayers: Set<Player> get() = emptySet()
+
     /** Why [player] can't be used right now, or null. */
     fun playerProblem(player: Player): String?
 

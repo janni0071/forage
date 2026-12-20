@@ -247,13 +247,6 @@ private fun PlaybackPage(model: AppModel) {
             if (model.isPrivate && site != null && model.player == Player.FREETUBE) {
                 Hint("FreeTube plays YouTube only: ${site.name} videos open in the browser. mpv plays both, without the website.")
             }
-            if (!model.platform.isMobile && model.player == Player.IN_APP) {
-                Hint(
-                    "A preview: videos play on their page, in Forage's window, through mpv (so it needs mpv set up). mpv's own " +
-                        "controls show over the video; Space pauses, the arrows skip 5 seconds, F or a double click fills the screen, Escape leaves it. " +
-                        "While a dialog is open (Settings, say) the picture steps aside and the sound plays on.",
-                )
-            }
             MpvSetupCard(model)
             // On a phone, Forage's own player can go on with Forage out of sight; never in the private vault.
             if (model.platform.isMobile && Player.IN_APP in model.platform.players && model.player == Player.IN_APP) {
@@ -600,6 +593,8 @@ internal fun PlayerCard(
     recommended: Boolean = false,
     /** Missing parts Forage can install: a click sets it up instead of choosing it. */
     canSetUp: Boolean = false,
+    /** Not yet tried widely here: labelled so. */
+    experimental: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -658,8 +653,16 @@ internal fun PlayerCard(
             Text(
                 "Recommended",
                 maxLines = 1, softWrap = false,
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Accent.onAccent,
-                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(Accent.pastelPink).padding(horizontal = 8.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Accent.onAccent,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(Accent.pastelPink).padding(horizontal = 6.dp, vertical = 3.dp),
+            )
+        } else if (experimental) {
+            Text(
+                "Experimental",
+                maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, c.outline, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
             )
         }
     }

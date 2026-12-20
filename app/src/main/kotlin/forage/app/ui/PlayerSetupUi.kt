@@ -72,6 +72,8 @@ fun MpvSetupCard(model: AppModel) {
         return
     }
     val busy = model.playerSetupStatus != null
+    // Forage's own player on a computer is mpv inside its window: the same programs.
+    val ownPlayer = model.player == Player.IN_APP && !model.platform.isMobile
     Column(
         Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surfaceContainer)
             .border(2.dp, c.primary, RoundedCornerShape(18.dp)).padding(18.dp),
@@ -81,12 +83,14 @@ fun MpvSetupCard(model: AppModel) {
                 Icon(Icons.Outlined.OndemandVideo, contentDescription = null, tint = Accent.onAccent, modifier = Modifier.size(22.dp))
             }
             Text(
-                "Best with mpv", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                if (ownPlayer) "Forage plays videos with mpv" else "Best with mpv",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
         Text(
-            "No ads, and Forage remembers where you stopped in every video. It takes three free programs:",
+            (if (ownPlayer) "Right here in its window: no ads, and Forage remembers where you stopped in every video. "
+            else "No ads, and Forage remembers where you stopped in every video. ") + "It takes three free programs:",
             style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
         )
         for (part in parts) PartRow(part)
@@ -134,10 +138,14 @@ fun PlayerChoice(model: AppModel) {
     val parts = model.playerParts
     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (p in model.platform.players) {
-            // A computer's own player (mpv inside Forage's window) is a preview for now: mpv's window stays the one to pick.
-            val recommended = p == Player.MPV || (p == Player.IN_APP && model.platform.isMobile)
-            val canSetUp = p == Player.MPV && problems[p] != null && parts.any { !it.ready && it.installable }
-            PlayerCard(p, problems[p], model.player == p, Modifier.weight(1f).fillMaxHeight(), recommended = recommended, canSetUp = canSetUp) {
+            val recommended = p == model.platform.recommendedPlayer
+            // mpv in its window, or on a computer Forage's own (mpv inside Forage's window), set up with a click.
+            val needsMpv = p == Player.MPV || (p == Player.IN_APP && !model.platform.isMobile)
+            val canSetUp = needsMpv && problems[p] != null && parts.any { !it.ready && it.installable }
+            PlayerCard(
+                p, problems[p], model.player == p, Modifier.weight(1f).fillMaxHeight(), recommended = recommended, canSetUp = canSetUp,
+                experimental = p in model.platform.experimentalPlayers,
+            ) {
                 if (canSetUp) model.setUpPlayer() else model.choosePlayer(p)
             }
         }

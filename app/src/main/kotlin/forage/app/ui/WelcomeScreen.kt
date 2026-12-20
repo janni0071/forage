@@ -131,8 +131,11 @@ private fun ColumnScope.Hello(model: AppModel) {
     Feature(Icons.Outlined.AutoAwesome, "Recommendations when you ask", "Discover suggests videos from what you like, only when you open it. No endless feed.")
     Feature(
         Icons.Outlined.PlayCircle, "Your player",
-        if (model.platform.isMobile && Player.IN_APP in model.platform.players) "Videos play right here, without ads, or in another app you choose."
-        else "Videos play in mpv, FreeTube or your browser, whichever you like.",
+        when {
+            model.platform.isMobile && Player.IN_APP in model.platform.players -> "Videos play right here, without ads, or in another app you choose."
+            model.platform.recommendedPlayer == Player.IN_APP -> "Videos play right here, through mpv, without ads; or in mpv's own window, FreeTube or your browser."
+            else -> "Videos play in mpv, FreeTube or your browser, whichever you like."
+        },
     )
     UpdateSwitch(model)
     Spacer(Modifier.height(28.dp))
