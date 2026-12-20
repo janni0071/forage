@@ -51,6 +51,9 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     /** Where the player area is: all of it, and the part in sight (window pixels); null while no page shows one. */
     private var area by mutableStateOf<Pair<Rect, Rect>?>(null)
 
+    /** True while a dialog is open over the page: the picture steps aside (it would cover it), the sound plays on. */
+    var covered by mutableStateOf(false)
+
     /** Window pixels per AWT unit (the screen's scale, without Forage's own zoom). */
     var awtScale: Float = 1f
 
@@ -191,7 +194,7 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     fun Host() {
         val (all, seen) = area ?: (Rect.Zero to Rect.Zero)
         val density = LocalDensity.current
-        val shown = seen.width >= 1f && seen.height >= 1f
+        val shown = seen.width >= 1f && seen.height >= 1f && !covered
         SideEffect {
             // Inside the panel the canvas keeps the whole area's size, offset by what's cut off.
             canvas.setBounds(

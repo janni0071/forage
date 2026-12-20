@@ -1975,6 +1975,14 @@ class AppModel(
      */
     var playerFailure by mutableStateOf<String?>(null)
 
+    /**
+     * Whether one of Forage's dialogs (or the profile menu) is open: a video playing in a computer's
+     * window steps aside meanwhile, since its picture would cover the dialog.
+     */
+    val dialogOpen: Boolean
+        get() = settingsOpen || restoreOffer != null || profileMenuOpen || profileDialog != null ||
+            libraryDialog != null || addDialogOpen || playerFailure != null
+
     /** Small tasks running without a progress bar, e.g. fetching details after feedback. */
     var background by mutableStateOf<String?>(null)
         private set

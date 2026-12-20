@@ -251,7 +251,7 @@ private fun PlaybackPage(model: AppModel) {
                 Hint(
                     "A preview: videos play on their page, in Forage's window, through mpv (so it needs mpv set up). mpv's own " +
                         "controls show over the video; Space pauses, the arrows skip 5 seconds, F or a double click fills the screen, Escape leaves it. " +
-                        "Menus and dialogs show over a playing video once Forage has been restarted.",
+                        "While a dialog is open (Settings, say) the picture steps aside and the sound plays on.",
                 )
             }
             MpvSetupCard(model)

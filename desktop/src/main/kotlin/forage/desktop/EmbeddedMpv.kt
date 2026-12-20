@@ -84,7 +84,10 @@ class EmbeddedMpv(
         val socket = MpvWatcher.newSocket().also { this.socket = it }
         val polling = asks(socket)
         val mpv = MpvSetup.nativeMpv()
-        val base = if (mpv != null) listOf(mpv) else listOf("flatpak", "run", MpvWatcher.flatpakAccess, Players.MPV_FLATPAK)
+        // Forage's window is an X11 window (through XWayland under Wayland), and mpv can only draw
+        // into it as an X11 client: under Wayland it would open a window of its own and ignore
+        // --wid (seen on Pop!_OS). So it isn't told about Wayland at all.
+        val base = if (mpv != null) listOf(mpv) else listOf("flatpak", "run", "--nosocket=wayland", MpvWatcher.flatpakAccess, Players.MPV_FLATPAK)
         val args = base + listOf(
             "--wid=$wid",
             "--input-ipc-server=${socket.path}",
@@ -101,6 +104,7 @@ class EmbeddedMpv(
         ) + listOfNotNull(if (polling) keysScript()?.let { "--script=${it.path}" } else null) + extraArgs + listOfNotNull(startAt?.takeIf { it > 0 }?.let { "--start=$it" }) + source
         val builder = ProcessBuilder(args).redirectErrorStream(true)
         if (mpv != null) MpvSetup.prepare(builder)
+        builder.environment().remove("WAYLAND_DISPLAY")
         val started = runCatching { builder.start() }.getOrElse {
             return fail("mpv couldn't be started: ${it.message ?: it}", "")
         }

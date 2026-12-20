@@ -73,9 +73,6 @@ fun main(args: Array<String>) {
     val startScale = startSettings.uiScale ?: automaticZoom()
     // Forage draws its own title bar unless asked not to; a window's frame can only be chosen before it opens.
     val ownFrame = !startSettings.systemTitleBar
-    // With videos playing inside the window (mpv's picture is a native window over Compose's),
-    // dialogs and menus go in windows of their own, so they show over the video. Read at start.
-    if (startSettings.player == forage.app.Player.IN_APP) System.setProperty("compose.layers.type", "WINDOW")
     application {
         val scope = rememberCoroutineScope()
         val model = remember { DesktopModel(dir, scope) }
@@ -183,6 +180,8 @@ fun main(args: Array<String>) {
             }
             val base = LocalDensity.current
             surface.awtScale = base.density
+            // mpv's picture would cover a dialog: it steps aside while one is open.
+            surface.covered = active.dialogOpen
             // The video filling the screen: the window too, back to how it was after.
             val placementBefore = remember { arrayOfNulls<androidx.compose.ui.window.WindowPlacement>(1) }
             LaunchedEffect(active.playerFullscreen) {
