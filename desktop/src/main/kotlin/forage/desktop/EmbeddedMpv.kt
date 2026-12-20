@@ -43,6 +43,7 @@ class EmbeddedMpv(
     /** For checks: the lines heard on the listening connection, and the answers to commands sent on Windows. */
     @Volatile internal var heard = 0
     internal val answers = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile internal var listenProblem: Throwable? = null
     /** What mpv says, on threads of its own. */
     interface Events {
         fun position(seconds: Double, duration: Double) {}
@@ -219,8 +220,9 @@ class EmbeddedMpv(
                 }
                 Channels.newReader(channel, Charsets.UTF_8).buffered().lineSequence().forEach(::handle)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // mpv closed: it's done.
+            listenProblem = e
         }
     }
 

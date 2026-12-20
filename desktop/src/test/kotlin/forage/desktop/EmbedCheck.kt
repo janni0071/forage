@@ -35,7 +35,7 @@ fun main(args: Array<String>) {
     val mpv = EmbeddedMpv(
         wid, Playback(videoUrl = "av://lavfi:testsrc2=size=640x360:rate=30"), startAt = null,
         log = File(shot.parentFile ?: File("."), "embed-mpv.log"),
-        extraArgs = listOf("--msg-level=ipc=debug"),
+        extraArgs = listOf("--log-file=${File(shot.parentFile ?: File("."), "embed-mpv-full.log").absolutePath}"),
         events = object : EmbeddedMpv.Events {
             override fun position(seconds: Double, duration: Double) = reported.countDown()
             override fun paused(paused: Boolean) { if (paused) pausedSeen.countDown() }
@@ -60,8 +60,9 @@ fun main(args: Array<String>) {
     println("Connection for commands open: ${mpv.commandsReady}; lines heard so far: ${mpv.heard}")
     mpv.command("set", "pause", "yes")
     if (!pausedSeen.await(10, TimeUnit.SECONDS)) {
-        println("Lines heard by then: ${mpv.heard}; answers to commands: ${mpv.answers}")
-        File(shot.parentFile ?: File("."), "embed-mpv.log").takeIf { it.isFile }?.readLines()?.filter { "ipc" in it.lowercase() }?.takeLast(40)?.forEach { println("mpv: $it") }
+        println("Lines heard by then: ${mpv.heard}; listening stopped by: ${mpv.listenProblem}; answers to commands: ${mpv.answers}")
+        File(shot.parentFile ?: File("."), "embed-mpv-full.log").takeIf { it.isFile }?.readLines()
+            ?.filter { "ipc" in it.lowercase() || "pause" in it.lowercase() || "client" in it.lowercase() }?.takeLast(60)?.forEach { println("mpv: $it") }
         fail("mpv didn't say it paused (commands open: ${mpv.commandsReady}; last command problem: ${mpv.lastCommandProblem})")
     }
     if (colourful < total / 4) fail("the test picture isn't inside the canvas (see ${shot.path})")
