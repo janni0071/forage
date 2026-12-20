@@ -254,4 +254,6 @@ tasks.register<JavaExec>("embedCheck") {
         "--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED",
     )
     args(providers.gradleProperty("shot").getOrElse("build/embed-check.png"))
+    // -Ppoll: ask mpv as Windows does, to check that way elsewhere.
+    if (providers.gradleProperty("poll").isPresent) systemProperty("forage.mpv.poll", "true")
 }

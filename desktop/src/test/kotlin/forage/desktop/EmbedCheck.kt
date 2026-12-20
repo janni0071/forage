@@ -31,6 +31,7 @@ fun main(args: Array<String>) {
     println("Native window: $wid")
     val reported = CountDownLatch(1)
     val pausedSeen = CountDownLatch(1)
+    val fullscreenAsked = CountDownLatch(1)
     var problem: String? = null
     val mpv = EmbeddedMpv(
         wid, Playback(videoUrl = "av://lavfi:testsrc2=size=640x360:rate=30"), startAt = null,
@@ -39,6 +40,7 @@ fun main(args: Array<String>) {
         events = object : EmbeddedMpv.Events {
             override fun position(seconds: Double, duration: Double) = reported.countDown()
             override fun paused(paused: Boolean) { if (paused) pausedSeen.countDown() }
+            override fun fullscreen() = fullscreenAsked.countDown()
             override fun failed(summary: String, details: String) { problem = "$summary\n$details" }
         },
     )
@@ -65,9 +67,12 @@ fun main(args: Array<String>) {
             ?.filter { "ipc" in it.lowercase() || "pause" in it.lowercase() || "client" in it.lowercase() }?.takeLast(60)?.forEach { println("mpv: $it") }
         fail("mpv didn't say it paused (commands open: ${mpv.commandsReady}; last command problem: ${mpv.lastCommandProblem})")
     }
+    // F pressed in mpv's picture: Forage is asked to fill the screen (mpv can't from inside its window).
+    mpv.command("keypress", "f")
+    if (!fullscreenAsked.await(10, TimeUnit.SECONDS)) fail("F in mpv's picture didn't reach Forage")
     if (colourful < total / 4) fail("the test picture isn't inside the canvas (see ${shot.path})")
     mpv.stop()
-    println("Embedded mpv: draws in the canvas, reports back, takes commands")
+    println("Embedded mpv: draws in the canvas, reports back, takes commands, passes F on")
     exitProcess(0)
 }
 

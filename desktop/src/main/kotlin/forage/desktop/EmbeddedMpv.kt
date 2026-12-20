@@ -3,6 +3,7 @@ package forage.desktop
 import forage.core.source.Playback
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -81,6 +82,7 @@ class EmbeddedMpv(
     private fun launch(source: List<String>, canFallBack: Boolean) {
         if (stopped) return
         val socket = MpvWatcher.newSocket().also { this.socket = it }
+        val polling = asks(socket)
         val mpv = MpvSetup.nativeMpv()
         val base = if (mpv != null) listOf(mpv) else listOf("flatpak", "run", MpvWatcher.flatpakAccess, Players.MPV_FLATPAK)
         val args = base + listOf(
@@ -96,7 +98,7 @@ class EmbeddedMpv(
             "--input-default-bindings=yes",
             "--input-vo-keyboard=yes",
             "--quiet",
-        ) + extraArgs + listOfNotNull(startAt?.takeIf { it > 0 }?.let { "--start=$it" }) + source
+        ) + listOfNotNull(if (polling) keysScript()?.let { "--script=${it.path}" } else null) + extraArgs + listOfNotNull(startAt?.takeIf { it > 0 }?.let { "--start=$it" }) + source
         val builder = ProcessBuilder(args).redirectErrorStream(true)
         if (mpv != null) MpvSetup.prepare(builder)
         val started = runCatching { builder.start() }.getOrElse {
@@ -104,7 +106,10 @@ class EmbeddedMpv(
         }
         process = started
         val output = PlayerOutput(started, log, header = "Started (in Forage's window): ${args.joinToString(" ")}")
-        Thread({ listen(socket, started) }, "mpv-embedded-listen").apply { isDaemon = true }.start()
+        // On Windows a connection held open to listen stopped hearing mpv after a while (seen in CI:
+        // the commands worked, the pause they caused never came back): there Forage asks instead.
+        if (polling) Thread({ poll(socket, started) }, "mpv-embedded-poll").apply { isDaemon = true }.start()
+        else Thread({ listen(socket, started) }, "mpv-embedded-listen").apply { isDaemon = true }.start()
         Thread({
             started.waitFor()
             if (stopped || this.started) return@Thread
@@ -145,7 +150,7 @@ class EmbeddedMpv(
     /** Whether commands can be sent (for checks). */
     internal val commandsReady: Boolean get() = commands != null || (pipe && socket != null)
 
-    private val pipe get() = socket?.path?.startsWith("\\\\.\\pipe\\") == true
+    private val pipe get() = socket?.let(::asks) == true
 
     /** Sends one command, e.g. `cycle pause`, after those before it; nothing once mpv is gone. */
     fun command(vararg words: Any) {
@@ -163,12 +168,13 @@ class EmbeddedMpv(
         runCatching {
             if (pipe) {
                 // A connection of its own: the command, then lines until its answer, then closed.
-                val path = socket?.path ?: return
-                RandomAccessFile(path, "rw").use { file ->
-                    file.write(line.toByteArray())
+                val socket = socket ?: return
+                open(socket).use { channel ->
+                    channel.write(java.nio.ByteBuffer.wrap(line.toByteArray()))
+                    val reader = Channels.newInputStream(channel).bufferedReader()
                     val deadline = System.currentTimeMillis() + 5_000
                     while (System.currentTimeMillis() < deadline) {
-                        val answer = file.readLine() ?: break
+                        val answer = reader.readLine() ?: break
                         answers += answer
                         if ("\"request_id\":$id" in answer.replace(" ", "")) break
                     }
@@ -196,6 +202,71 @@ class EmbeddedMpv(
             socket?.takeIf { !it.path.startsWith("\\\\.\\pipe\\") }?.delete()
         }.apply { isDaemon = true }.start()
     }
+
+    /**
+     * Windows: twice a second, over a connection of its own, how far mpv is, how long the video,
+     * whether it's paused or at its end, the picture's shape, and the keys Forage takes over
+     * (counted in mpv's `user-data` by [keysScript]: a key binding alone can't count there). Told
+     * as [handle] is.
+     */
+    private fun poll(socket: File, process: Process) {
+        connect(socket, process)?.close() ?: return
+        val properties = listOf("time-pos", "duration", "pause", "eof-reached", "video-params/aspect", "user-data/forage-fs", "user-data/forage-esc")
+        var paused: Boolean? = null
+        val presses = HashMap<String, Long>()
+        while (!stopped && process.isAlive) {
+            val values = runCatching { ask(socket, properties) }.getOrNull()
+            if (values != null) {
+                for ((property, value) in values) {
+                    when (property) {
+                        // Told only when it changes, as events would.
+                        "pause" -> (value as? JsonPrimitive)?.booleanOrNull?.let { if (it != paused) { paused = it; handle(change(property, value)) } }
+                        "user-data/forage-fs", "user-data/forage-esc" -> {
+                            // Not there until the first press.
+                            val count = (value as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+                            val before = presses.put(property, count)
+                            if (before != null && count > before) {
+                                handle("""{"event":"client-message","args":["${if (property.endsWith("fs")) "forage-fullscreen" else "forage-escape"}"]}""")
+                            }
+                        }
+                        else -> handle(change(property, value))
+                    }
+                }
+            }
+            Thread.sleep(POLL_MILLIS)
+        }
+    }
+
+    private fun change(property: String, value: kotlinx.serialization.json.JsonElement) =
+        JsonObject(mapOf("event" to JsonPrimitive("property-change"), "name" to JsonPrimitive(property), "data" to value)).toString()
+
+    /** Asks for [properties] over a connection of their own; each one's value (JSON null where mpv has none yet). */
+    private fun ask(socket: File, properties: List<String>): Map<String, kotlinx.serialization.json.JsonElement> {
+        val ids = properties.indices.associateBy { 10_000 + it }
+        val values = HashMap<String, kotlinx.serialization.json.JsonElement>()
+        open(socket).use { channel ->
+            val batch = properties.withIndex().joinToString("") { (i, p) -> """{"command":["get_property","$p"],"request_id":${10_000 + i}}""" + "\n" }
+            channel.write(java.nio.ByteBuffer.wrap(batch.toByteArray()))
+            val reader = Channels.newInputStream(channel).bufferedReader()
+            val deadline = System.currentTimeMillis() + 2_000
+            while (values.size < properties.size && System.currentTimeMillis() < deadline) {
+                val line = reader.readLine() ?: break
+                val answer = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
+                val id = (answer["request_id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: continue
+                val index = ids[id] ?: continue
+                values[properties[index]] = if ((answer["error"] as? JsonPrimitive)?.contentOrNull == "success") answer["data"] ?: JsonNull else JsonNull
+            }
+        }
+        return values
+    }
+
+    /** Whether Forage asks mpv rather than listens (see [poll]): on Windows. */
+    private fun asks(socket: File) = socket.path.startsWith("\\\\.\\pipe\\") || System.getProperty("forage.mpv.poll") == "true"
+
+    /** A connection of its own to mpv: its named pipe on Windows, else its Unix socket. */
+    private fun open(socket: File): ByteChannel =
+        if (socket.path.startsWith("\\\\.\\pipe\\")) RandomAccessFile(socket.path, "rw").channel
+        else SocketChannel.open(StandardProtocolFamily.UNIX).apply { connect(UnixDomainSocketAddress.of(socket.toPath())) }
 
     private fun listen(socket: File, process: Process) {
         val listening = connect(socket, process) ?: return
@@ -265,5 +336,32 @@ class EmbeddedMpv(
             Thread.sleep(100)
         }
         return null
+    }
+
+    private companion object {
+        /** How often Forage asks mpv on Windows (see [poll]). */
+        const val POLL_MILLIS = 500L
+
+        /**
+         * A small mpv script (Lua, which mpv's builds include) counting presses of the keys Forage
+         * takes over into `user-data`, for [poll] to read. Written once, next to mpv's sockets.
+         */
+        @Volatile private var script: File? = null
+
+        fun keysScript(): File? = script ?: runCatching {
+            File(System.getProperty("java.io.tmpdir"), "forage-mpv-keys.lua").apply {
+                writeText(
+                    """
+                    local function press(name)
+                        local key = "user-data/forage-" .. name
+                        mp.set_property_native(key, (mp.get_property_native(key) or 0) + 1)
+                    end
+                    mp.add_forced_key_binding("f", "forage-fullscreen", function() press("fs") end)
+                    mp.add_forced_key_binding("MBTN_LEFT_DBL", "forage-fullscreen-click", function() press("fs") end)
+                    mp.add_forced_key_binding("ESC", "forage-escape", function() press("esc") end)
+                    """.trimIndent() + "\n",
+                )
+            }.also { script = it }
+        }.getOrNull()
     }
 }
