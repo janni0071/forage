@@ -129,12 +129,19 @@ class EmbeddedMpv(
         if (!stopped) events.failed(summary, details)
     }
 
+    /** Whether the connection for commands is open (for checks). */
+    internal val commandsReady: Boolean get() = commands != null
+
     /** Sends one command, e.g. `cycle pause`; nothing once mpv is gone. */
     fun command(vararg words: Any) {
         val channel = commands ?: return
         val line = JsonObject(mapOf("command" to JsonArray(words.map { w -> if (w is Number) JsonPrimitive(w) else JsonPrimitive(w.toString()) }))).toString() + "\n"
         runCatching { synchronized(channel) { channel.write(java.nio.ByteBuffer.wrap(line.toByteArray())) } }
+            .onFailure { lastCommandProblem = it }
     }
+
+    /** Why the last command couldn't be sent, if it couldn't (for checks). */
+    @Volatile internal var lastCommandProblem: Throwable? = null
 
     /** Stops it and lets the window go. */
     fun stop() {

@@ -225,6 +225,8 @@ class CreatorPagesTest {
         val phone = object : Platform by DesktopPlatform {
             override val isMobile = true
             override val players = listOf(forage.app.Player.IN_APP)
+            // A phone's own player needs nothing installed (on a computer it needs mpv).
+            override fun playerProblem(player: forage.app.Player): String? = null
             override val uploadNotices: UploadNotices = notices
         }
         val dir2 = Files.createTempDirectory("forage-phone").toFile()

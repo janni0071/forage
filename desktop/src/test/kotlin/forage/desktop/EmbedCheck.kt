@@ -55,8 +55,11 @@ fun main(args: Array<String>) {
     val total = (image.width / 8) * (image.height / 8)
     println("Colourful samples in the canvas: $colourful of $total")
     if (!reported.await(10, TimeUnit.SECONDS)) fail("mpv reported no position over its IPC")
+    println("Connection for commands open: ${mpv.commandsReady}")
     mpv.command("set", "pause", "yes")
-    if (!pausedSeen.await(10, TimeUnit.SECONDS)) fail("mpv didn't say it paused")
+    if (!pausedSeen.await(10, TimeUnit.SECONDS)) {
+        fail("mpv didn't say it paused (commands open: ${mpv.commandsReady}; last command problem: ${mpv.lastCommandProblem})")
+    }
     if (colourful < total / 4) fail("the test picture isn't inside the canvas (see ${shot.path})")
     mpv.stop()
     println("Embedded mpv: draws in the canvas, reports back, takes commands")
