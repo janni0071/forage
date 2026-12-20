@@ -98,6 +98,13 @@ class EmbeddedMpv(
             "--hwdec=auto-safe",
             // mpv's own controls over the video (Forage can't draw over it), shown on mouse movement.
             "--osc=yes",
+            // At a fixed size rather than shrinking with the page's player area (too small there,
+            // seen on Pop!_OS), without window buttons (it's part of Forage's page) and without a
+            // title (Forage's page has it; for a stream it would be the stream's address).
+            // Appended, so anyone's own mpv settings still count.
+            "--script-opts-append=osc-vidscale=no",
+            "--script-opts-append=osc-windowcontrols=no",
+            "--script-opts-append=osc-title= ",
             "--input-default-bindings=yes",
             "--input-vo-keyboard=yes",
             "--quiet",
