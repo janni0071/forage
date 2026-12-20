@@ -21,9 +21,13 @@ import java.util.concurrent.TimeUnit
 
 /**
  * mpv playing inside Forage's window: drawing into the native window [wid] (`--wid`, a part of
- * Forage's window set aside for it), controlled and listened to over its JSON IPC (two
- * connections, one to listen and one to command, since a Windows pipe can't be written to while a
- * read waits on it). The streams Forage already has ([Playback], as Android's player gets them)
+ * Forage's window set aside for it), listened to and controlled over its JSON IPC. One connection
+ * listens. Commands go another way, since a Windows pipe can't be written to while a read waits on
+ * it: mpv answers every command and tells every connection its events, and it waits until what it
+ * says is read (a Windows pipe holds next to nothing), so a connection nobody reads stops it
+ * listening to that connection. On Linux and macOS commands go over a second connection whose
+ * answers are read and dropped; on Windows each command opens a connection, waits for its answer
+ * and closes it. The streams Forage already has ([Playback], as Android's player gets them)
  * play directly, without yt-dlp; where they fail, or where there are none (the vault site's embed
  * page), the video's page goes to yt-dlp as in mpv's own window.
  */
@@ -53,6 +57,9 @@ class EmbeddedMpv(
     @Volatile private var stopped = false
     @Volatile private var started = false
     @Volatile private var commands: ByteChannel? = null
+    /** Commands go one after another, off the caller's thread (on Windows each waits for its answer). */
+    private val sending = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "mpv-embedded-commands").apply { isDaemon = true } }
+    @Volatile private var requests = 0
     private var socket: File? = null
     @Volatile var seconds: Double = 0.0
         private set
@@ -129,15 +136,41 @@ class EmbeddedMpv(
         if (!stopped) events.failed(summary, details)
     }
 
-    /** Whether the connection for commands is open (for checks). */
-    internal val commandsReady: Boolean get() = commands != null
+    /** Whether commands can be sent (for checks). */
+    internal val commandsReady: Boolean get() = commands != null || (pipe && socket != null)
 
-    /** Sends one command, e.g. `cycle pause`; nothing once mpv is gone. */
+    private val pipe get() = socket?.path?.startsWith("\\\\.\\pipe\\") == true
+
+    /** Sends one command, e.g. `cycle pause`, after those before it; nothing once mpv is gone. */
     fun command(vararg words: Any) {
-        val channel = commands ?: return
-        val line = JsonObject(mapOf("command" to JsonArray(words.map { w -> if (w is Number) JsonPrimitive(w) else JsonPrimitive(w.toString()) }))).toString() + "\n"
-        runCatching { synchronized(channel) { channel.write(java.nio.ByteBuffer.wrap(line.toByteArray())) } }
-            .onFailure { lastCommandProblem = it }
+        val id = ++requests
+        val line = JsonObject(
+            mapOf(
+                "command" to JsonArray(words.map { w -> if (w is Number) JsonPrimitive(w) else JsonPrimitive(w.toString()) }),
+                "request_id" to JsonPrimitive(id),
+            ),
+        ).toString() + "\n"
+        runCatching { sending.execute { send(line, id) } }
+    }
+
+    private fun send(line: String, id: Int) {
+        runCatching {
+            if (pipe) {
+                // A connection of its own: the command, then lines until its answer, then closed.
+                val path = socket?.path ?: return
+                RandomAccessFile(path, "rw").use { file ->
+                    file.write(line.toByteArray())
+                    val deadline = System.currentTimeMillis() + 5_000
+                    while (System.currentTimeMillis() < deadline) {
+                        val answer = file.readLine() ?: break
+                        if ("\"request_id\":$id" in answer.replace(" ", "")) break
+                    }
+                }
+            } else {
+                val channel = commands ?: return
+                channel.write(java.nio.ByteBuffer.wrap(line.toByteArray()))
+            }
+        }.onFailure { lastCommandProblem = it }
     }
 
     /** Why the last command couldn't be sent, if it couldn't (for checks). */
@@ -152,13 +185,22 @@ class EmbeddedMpv(
             if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroy()
             if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly()
             runCatching { commands?.close() }
+            sending.shutdown()
             socket?.takeIf { !it.path.startsWith("\\\\.\\pipe\\") }?.delete()
         }.apply { isDaemon = true }.start()
     }
 
     private fun listen(socket: File, process: Process) {
         val listening = connect(socket, process) ?: return
-        commands = connect(socket, process)
+        // On Windows each command connects on its own (see [send]); elsewhere one connection,
+        // its answers read and dropped so mpv never waits on it.
+        if (!socket.path.startsWith("\\\\.\\pipe\\")) {
+            commands = connect(socket, process)?.also { channel ->
+                Thread({
+                    runCatching { Channels.newInputStream(channel).bufferedReader().lineSequence().forEach { } }
+                }, "mpv-embedded-answers").apply { isDaemon = true }.start()
+            }
+        }
         try {
             listening.use { channel ->
                 val out = Channels.newWriter(channel, Charsets.UTF_8)
