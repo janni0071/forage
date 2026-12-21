@@ -2309,11 +2309,31 @@ class AppModel(
         else -> null
     }
 
-    /** Creates a taste and switches to it. Returns why it couldn't, or null. */
+    /** Videos to like in the next taste made (from "New taste…" under a held Like). */
+    private var likesForNewTaste: List<PlatformId> = emptyList()
+
+    /** Whether New taste will start with videos (a held Like's). */
+    val newTasteHasLikes: Boolean get() = likesForNewTaste.isNotEmpty()
+
+    /** New taste closed without making one: its videos are forgotten. */
+    fun cancelNewTaste() {
+        likesForNewTaste = emptyList()
+        profileDialog = null
+    }
+
+    /** Opens New taste for a taste starting with [ids]. */
+    fun newTasteWith(ids: List<PlatformId>) {
+        likesForNewTaste = ids
+        profileDialog = ProfileDialog.NEW
+    }
+
+    /** Creates a taste (with any videos [newTasteWith] gave it) and switches to it. Returns why it couldn't, or null. */
     fun createProfile(name: String, emoji: String? = null): String? {
         val clean = name.trim()
         tasteNameProblem(clean)?.let { return it }
         val created = profiles.setEmoji(profiles.profile(clean), emoji)
+        likesForNewTaste.takeIf { it.isNotEmpty() }?.let { profiles.mark(created, it, VideoState.LIKED) }
+        likesForNewTaste = emptyList()
         profileDialog = null
         switchProfile(created)
         loadProfiles()

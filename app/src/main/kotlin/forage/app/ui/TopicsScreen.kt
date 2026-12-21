@@ -174,7 +174,12 @@ private fun TopicCard(model: AppModel, topic: Cluster) {
                 repeat((6 - topic.videos.size).coerceAtLeast(0)) { Box(Modifier.weight(1f)) }
             }
             if (!topic.isVaried) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Whole buttons onto the next line where they don't fit (a phone), never squeezed letter by letter.
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     PreferenceButton(Icons.Outlined.PushPin, "Pin", "Pinned", topic.preference == TopicPreference.PINNED) {
                         model.setTopicPreference(topic, if (topic.preference == TopicPreference.PINNED) null else TopicPreference.PINNED)
                     }

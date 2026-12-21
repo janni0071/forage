@@ -1,5 +1,7 @@
 package forage.app.ui
 
+import androidx.compose.material.icons.outlined.Add
+
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 
 import androidx.compose.ui.input.pointer.pointerInput
@@ -268,7 +270,7 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: 
                 PageAction(
                     if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked,
                     fill = LocalCompact.current,
-                    onLongClick = { if (model.profileList.size > 1) likeFor = true },
+                    onLongClick = { likeFor = true },
                 ) { model.choose(VideoState.LIKED) }
                 androidx.compose.material3.DropdownMenu(expanded = likeFor, onDismissRequest = { likeFor = false }) {
                     Text(
@@ -286,6 +288,15 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: 
                             },
                         )
                     }
+                    // A taste of its own, starting with this video.
+                    androidx.compose.material3.DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                        text = { Text("New taste…") },
+                        onClick = {
+                            likeFor = false
+                            model.newTasteWith(listOf(page.id))
+                        },
+                    )
                 }
             }
             PageAction(if (rejected) Icons.Filled.Block else Icons.Outlined.Block, "Not interested", rejected) { model.choose(VideoState.NOT_INTERESTED) }

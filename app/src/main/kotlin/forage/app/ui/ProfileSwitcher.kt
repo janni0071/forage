@@ -165,8 +165,9 @@ fun ProfileSwitcher(model: AppModel) {
 @Composable
 fun TasteBadge(taste: ProfileRef, size: Int) {
     val c = MaterialTheme.colorScheme
-    Box(Modifier.size(size.dp).clip(CircleShape).background(c.primaryContainer), contentAlignment = Alignment.Center) {
-        val emoji = taste.emoji?.takeIf { it.isNotBlank() }
+    val emoji = taste.emoji?.takeIf { it.isNotBlank() }
+    // An emoji brings its own colours: a quiet circle behind it, not the accent's.
+    Box(Modifier.size(size.dp).clip(CircleShape).background(if (emoji != null) c.surfaceContainerHighest else c.primaryContainer), contentAlignment = Alignment.Center) {
         // Everything without an emoji: the sign for "all".
         if (emoji == null && taste.isEverything) {
             Icon(Icons.Outlined.AllInclusive, contentDescription = null, tint = c.onPrimaryContainer, modifier = Modifier.size((size * 0.55f).dp))
@@ -185,7 +186,12 @@ fun TasteBadge(taste: ProfileRef, size: Int) {
 }
 
 /** Emoji to choose from for a taste; any other can be typed. */
-private val TASTE_EMOJI = listOf("🎓", "🍳", "🌙", "🎮", "🎵", "🔬", "🛠️", "🌍", "⚽", "😂", "🎨", "📚", "🧘", "🚗", "🐾", "💻")
+private val TASTE_EMOJI = listOf(
+    "🎓", "📚", "🔬", "🧠", "💻", "🤖", "🛠️", "🪚", "🚗", "✈️", "🚀", "🌍",
+    "🗺️", "🏛️", "🍳", "🍰", "☕", "🌱", "🐾", "🧘", "💪", "⚽", "🏔️", "🎣",
+    "🎮", "🎲", "🎬", "📺", "🎵", "🎸", "🎨", "📷", "😂", "🎭", "🌙", "🔥",
+    "❤️", "⭐", "💡", "🧸", "👶", "🎄",
+)
 
 /** A taste's name and emoji, for a new taste or the one on screen. */
 @Composable
@@ -208,13 +214,30 @@ private fun TasteFields(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Text("Emoji", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        val c = MaterialTheme.colorScheme
+        Row(Modifier.padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Emoji", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            // Any other emoji, typed (or from the keyboard's emoji): the first one counts.
+            var typed by remember { mutableStateOf(emoji?.takeIf { it !in TASTE_EMOJI } ?: "") }
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { text ->
+                    val first = firstSymbol(text)
+                    typed = first
+                    if (first.isNotEmpty()) onEmoji(first)
+                },
+                placeholder = { Text("Another", style = MaterialTheme.typography.bodySmall) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleMedium,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.width(120.dp),
+            )
+        }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val c = MaterialTheme.colorScheme
             for (e in listOf<String?>(null) + TASTE_EMOJI) {
                 val chosen = e == emoji
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(if (chosen) c.primaryContainer else c.surfaceContainerHigh)
+                    Modifier.size(40.dp).clip(CircleShape).background(if (chosen) c.surfaceContainerHighest else c.surfaceContainerLow)
                         .border(2.dp, if (chosen) c.primary else Color.Transparent, CircleShape)
                         .clickable { onEmoji(e) }.pointerHoverIcon(PointerIcon.Hand),
                     contentAlignment = Alignment.Center,
@@ -256,7 +279,7 @@ private fun NewProfileDialog(model: AppModel) {
     var problem by remember { mutableStateOf<String?>(null) }
     val create = { problem = model.createProfile(name, emoji) }
     AlertDialog(
-        onDismissRequest = { model.profileDialog = null },
+        onDismissRequest = model::cancelNewTaste,
         icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
         title = { Text("New taste") },
         text = {
@@ -264,7 +287,7 @@ private fun NewProfileDialog(model: AppModel) {
                 Text(
                     "A taste has its own likes, topics and Discover, like \"Learning\" or \"Evening\": what you like in it doesn't " +
                         "pull the others' recommendations its way. Everything still has every like, and the library is shared. " +
-                        "Quicker: Your taste can make one from a topic.",
+                        if (model.newTasteHasLikes) "It starts with the video you're on." else "Quicker: Your taste can make one from a topic.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
@@ -272,7 +295,7 @@ private fun NewProfileDialog(model: AppModel) {
             }
         },
         confirmButton = { TextButton(onClick = { create() }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = { model.profileDialog = null }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = model::cancelNewTaste) { Text("Cancel") } },
     )
 }
 
@@ -428,4 +451,16 @@ private fun SecretField(value: String, label: String, problem: String?, onSubmit
             if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { onSubmit(); true } else false
         },
     )
+}
+
+/**
+ * The first symbol of [text] as people see it: an emoji can be several characters (a flag, a skin
+ * tone, a family, the variation selector after ✈).
+ */
+internal fun firstSymbol(text: String): String {
+    if (text.isEmpty()) return ""
+    val breaks = java.text.BreakIterator.getCharacterInstance()
+    breaks.setText(text)
+    val end = breaks.next().takeIf { it != java.text.BreakIterator.DONE } ?: text.length
+    return text.substring(0, end).trim()
 }
