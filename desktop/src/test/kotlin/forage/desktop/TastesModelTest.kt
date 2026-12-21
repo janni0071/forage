@@ -66,4 +66,17 @@ class TastesModelTest {
         assertTrue(model.profile.isEverything)
         assertEquals(listOf("Everything"), model.profileList.map { it.first.label })
     }
+
+    @Test
+    fun `a pick's reason names its topic, which opens Your taste there`() {
+        assertEquals("Programming Humor", forage.app.ui.pickTopic("similar to \"A\"; near your Programming Humor topic"))
+        assertEquals("dovetails", forage.app.ui.pickTopic("new channel near your dovetails topic; similar to 3 videos"))
+        assertEquals(null, forage.app.ui.pickTopic("similar to \"A\""))
+        model.openTopic("Programming Humor")
+        assertEquals(forage.app.LibraryView.TASTE, model.libraryView)
+        assertEquals("Programming Humor", model.focusTopic)
+        assertTrue(!model.tasteIntroShown)
+        model.dismissTasteIntro()
+        assertTrue(model.tasteIntroShown && model.settings.tasteIntroShown)
+    }
 }

@@ -65,7 +65,8 @@ class RecommendTest {
                 candidate("planes", v(1f, 0f, 0f)),
             ),
         ).associateBy { it.candidate.title }
-        assertEquals("similar to 3 videos in your profile, e.g. \"Hand-cut dovetails\"", picks.getValue("joinery").reason)
+        // Its topic named too, for the screens to link to.
+        assertEquals("similar to 3 videos in your profile, e.g. \"Hand-cut dovetails\"; near your dovetails topic", picks.getValue("joinery").reason)
         assertFalse(picks.getValue("joinery").newChannel)
         assertTrue(picks.getValue("planes").reason.startsWith("new channel near your dovetails topic; similar to 3 videos"))
         // A candidate nearest a one-off interest is explained by that video, not by a topic.

@@ -635,6 +635,8 @@ class AppModel(
         launchQuiet {
             inBackground("Loading the recommendation models") {
                 embedder()
+                // Home's card shows the taste's topics, without anyone asking for them.
+                topicsQuietly()
                 // One detection loads the language models, which is the slow part.
                 detector()?.scores("warming up the language models")
             }
@@ -662,6 +664,7 @@ class AppModel(
         }
         screen = to
         if (to == Screen.HOME || to == Screen.SUBSCRIPTIONS) refreshFeeds()
+        if (to == Screen.HOME) topicsQuietly()
     }
 
     // Subscriptions (SPEC, Direction: order of work, step 5)
@@ -2296,6 +2299,7 @@ class AppModel(
             loadPicks()
             loadProfiles()
             refreshPages()
+            topicsQuietly()
         }
         message = "Switched to ${to.label}"
     }
@@ -3015,6 +3019,42 @@ class AppModel(
     )
 
     /** Groups the profile into topics without running a whole Discover. */
+    /**
+     * Works out the topics of the taste on screen without saying so (for Home's card), once the
+     * recommendation model is loaded and where they aren't current. Quick: the likes' embeddings
+     * are stored. Nothing while a job runs, or with too few likes to group.
+     */
+    fun topicsQuietly() {
+        if (topicsCurrent || !models.embedderReady || job != null) return
+        val forTaste = profile
+        launchQuiet {
+            if (profiles.entries(forTaste, VideoState.LIKED).size < TOPIC_LIKES) return@launchQuiet
+            val found = runCatching { discoverer(embedder()).topics(forTaste) }.getOrNull() ?: return@launchQuiet
+            if (forTaste.same(profile) && !topicsCurrent) {
+                topics = found
+                topicsCurrent = true
+            }
+        }
+    }
+
+    /** The topic Your taste scrolls to as it opens (from a pick's reason), by name; null for the top. */
+    var focusTopic by mutableStateOf<String?>(null)
+
+    /** Your taste, at the topic called [label]. */
+    fun openTopic(label: String) {
+        focusTopic = label
+        openLibrary(LibraryView.TASTE)
+    }
+
+    /** Home's card said once what topics are. */
+    var tasteIntroShown by mutableStateOf(settings.tasteIntroShown)
+        private set
+
+    fun dismissTasteIntro() {
+        settings.tasteIntroShown = true
+        tasteIntroShown = true
+    }
+
     fun loadTopics() {
         val liked = profiles.entries(profile, VideoState.LIKED).map { it.video }
         if (liked.none { cache.video(it) != null }) {
@@ -3886,6 +3926,9 @@ class AppModel(
         private const val AWAY_SECONDS = 15L
         /** Subscriptions are checked at most this often, unless asked. */
         private const val FEED_INTERVAL_MINUTES = 30L
+
+        /** Topics are worked out by themselves (for Home) from this many likes on. */
+        private const val TOPIC_LIKES = 5
 
         /** A creator's page asks for at most this many pages in a row that bring nothing to show. */
         private const val EMPTY_PAGES_IN_A_ROW = 5

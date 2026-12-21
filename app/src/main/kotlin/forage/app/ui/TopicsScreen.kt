@@ -90,6 +90,15 @@ fun TopicsScreen(model: AppModel) {
         }
         Box(Modifier.weight(1f)) {
             val listState = rememberLazyListState()
+            // Opened at a topic (from a pick's reason, or Home): there, once the topics are in.
+            LaunchedEffect(model.focusTopic, model.topics) {
+                val wanted = model.focusTopic ?: return@LaunchedEffect
+                val index = model.topics.indexOfFirst { it.label.equals(wanted, ignoreCase = true) }
+                if (index >= 0) {
+                    listState.animateScrollToItem(index + if (scrolls) 1 else 0)
+                    model.focusTopic = null
+                }
+            }
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 14.dp, bottom = 96.dp)) {
                 if (scrolls) item { head() }
                 items(model.topics, key = { it.index }) { TopicCard(model, it) }

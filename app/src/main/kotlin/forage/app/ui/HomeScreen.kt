@@ -1,5 +1,7 @@
 package forage.app.ui
 
+import androidx.compose.material.icons.outlined.PushPin
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,6 +106,13 @@ fun HomeScreen(model: AppModel, onImport: () -> Unit) {
                 }
             } else if (model.profileSize > 0) {
                 item { DiscoverInvite(model) }
+            }
+
+            // What the likes are about, where they're seen, pinned and made tastes of their own.
+            val topics = model.topics.filter { !it.isVaried }
+            if (topics.isNotEmpty()) {
+                item { SectionTitle(if (model.profile.isEverything) "Your taste" else "Your taste: ${model.profile.label}", "All topics") { model.openLibrary(LibraryView.TASTE) } }
+                item { TasteCard(model, topics) }
             }
 
             if (model.recentlyWatched.isNotEmpty()) {
@@ -287,6 +296,74 @@ private fun GetStarted(model: AppModel, onImport: () -> Unit) {
 }
 
 private class Step(val text: String, val done: Boolean, val action: String?, val onClick: () -> Unit, val detail: String? = null)
+
+/**
+ * The taste's topics as chips, each opening Your taste at it; the first time, a word on what they
+ * are and what can be done with them.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TasteCard(model: AppModel, topics: List<forage.core.recommend.Cluster>) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.padding(bottom = 8.dp)) {
+        if (!model.tasteIntroShown) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(bottom = 12.dp).clip(RoundedCornerShape(16.dp))
+                    .background(c.surfaceContainer).padding(16.dp),
+            ) {
+                Text(
+                    "Forage sorted your ${model.profileSize} likes into ${topics.size} ${if (topics.size == 1) "topic" else "topics"}",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Pin the ones you want more of in Discover, mute the ones you don't, or make one a taste of its own, " +
+                        "with its own recommendations.",
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AccentButton("Have a look", null) {
+                        model.dismissTasteIntro()
+                        model.openLibrary(LibraryView.TASTE)
+                    }
+                    androidx.compose.material3.TextButton(onClick = model::dismissTasteIntro) { Text("Not now") }
+                }
+            }
+        }
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxLines = 3,
+        ) {
+            for (topic in topics.take(MAX_TASTE_TOPICS)) {
+                val pinned = topic.preference == forage.core.recommend.TopicPreference.PINNED
+                val muted = topic.preference == forage.core.recommend.TopicPreference.MUTED
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(if (pinned) c.primaryContainer else c.surfaceContainerHigh)
+                        .clickable { model.openTopic(topic.label) }
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (pinned) Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = c.onPrimaryContainer, modifier = Modifier.size(14.dp).padding(end = 2.dp))
+                    Text(
+                        topic.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = when {
+                            pinned -> c.onPrimaryContainer
+                            muted -> c.onSurfaceVariant.copy(alpha = 0.6f)
+                            else -> c.onSurface
+                        },
+                        modifier = Modifier.widthIn(max = 260.dp),
+                    )
+                    Text("  ${topic.videos.size}", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_TASTE_TOPICS = 12
 
 @Composable
 private fun DiscoverInvite(model: AppModel) {

@@ -2,6 +2,10 @@
 
 package forage.app.ui
 
+import androidx.compose.foundation.layout.widthIn
+
+import androidx.compose.material.icons.automirrored.outlined.Label
+
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 
 import androidx.compose.material.icons.outlined.Add
@@ -431,6 +435,8 @@ private fun PickCardContent(model: AppModel, view: PickView) {
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
+        // The topic of your taste it comes from: a tap shows it there (pin it, mute it, make it a taste).
+        TopicLink(model, pickTopic(pick.reason))
         if (compact) {
             // On a phone: across the card's width, each a broad target for a thumb, taller to tap than it looks.
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -443,8 +449,33 @@ private fun PickCardContent(model: AppModel, view: PickView) {
 }
 
 /** The reason with its most telling part first: "similar to …" reads better on a small card than the topic. */
+/** The topic a pick's reason names ("near your Programming Humor topic"), if it names one. */
+internal fun pickTopic(reason: String): String? = Regex("near your (.+?) topic").find(reason)?.groupValues?.get(1)
+
+/** A pick's topic as a small link to Your taste; the same height without one, so cards line up. */
+@Composable
+private fun TopicLink(model: AppModel, topic: String?) {
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
+        if (topic == null) return@Box
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { model.openTopic(topic) }.pointerHoverIcon(PointerIcon.Hand)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Text(
+                topic, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 5.dp).widthIn(max = 240.dp),
+            )
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 private fun shortReason(reason: String): String {
-    val parts = reason.removePrefix("exploration: ").split("; ")
+    // The topic has a line of its own (see [TopicLink]).
+    val parts = reason.removePrefix("exploration: ").split("; ").map { it.replace(Regex(" ?near your .+? topic"), "") }.filter { it.isNotBlank() }
     val similar = parts.firstOrNull { it.startsWith("similar to") }
     val rest = parts.filter { it != similar && it != "recent upload" }
     return listOfNotNull(similar, rest.firstOrNull(), "recent upload".takeIf { "recent upload" in parts })

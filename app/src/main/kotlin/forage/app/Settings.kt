@@ -28,6 +28,11 @@ class Settings(private val file: File?, copyOf: Settings? = null) {
         get() = properties.getProperty("player.background", "true").toBoolean()
         set(value) = set("player.background", value.toString())
 
+    /** Home's card about the topics of your taste said once what they are. */
+    var tasteIntroShown: Boolean
+        get() = properties.getProperty("tips.taste", "false").toBoolean()
+        set(value) = set("tips.taste", value.toString())
+
     /** The tip about swiping videos in a phone's lists was shown. */
     var swipeTipShown: Boolean
         get() = properties.getProperty("tips.swipe", "false").toBoolean()
