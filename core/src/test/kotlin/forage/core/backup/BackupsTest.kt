@@ -81,6 +81,7 @@ class BackupsTest {
         old.execute(null, "DROP TABLE playback_position", 0)
         old.execute(null, "DROP TABLE short_check", 0)
         old.execute(null, "ALTER TABLE subscription DROP COLUMN bell", 0)
+        old.execute(null, "ALTER TABLE profile DROP COLUMN emoji", 0)
         old.execute(null, "PRAGMA user_version = 15", 0)
         LibraryStore(ForageDatabase(old)).saveForLater(PlatformId.youtube("ccccccccccc"))
         val bytes = ByteArrayOutputStream().also { Backups.write(old, it, null) }.toByteArray()

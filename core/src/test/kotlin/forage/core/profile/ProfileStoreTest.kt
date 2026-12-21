@@ -83,7 +83,8 @@ class ProfileDeleteTest {
         store.delete(evening)
         assertEquals(listOf(main), store.profiles())
         assertEquals(null, store.find("Evening"))
-        assertEquals(listOf(id("a")), store.entries(main).map { it.video })
+        // Everything holds every like, the deleted taste's too.
+        assertEquals(setOf(id("a"), id("b")), store.entries(main).map { it.video }.toSet())
         assertEquals(emptyList(), store.picks(evening))
         assertEquals(listOf(id("q")), LibraryStore(db).watchLater())
         // The name can be used again, for a fresh profile.

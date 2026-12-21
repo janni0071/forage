@@ -131,7 +131,8 @@ CREATE TABLE watch_later (
 CREATE TABLE profile (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    emoji TEXT               -- shown with its name, as a taste ("🎓 Learning")
 );
 
 CREATE TABLE profile_video (
@@ -429,3 +430,9 @@ DELETE FROM profile_video WHERE profile_id = ?;
 
 deleteProfile:
 DELETE FROM profile WHERE id = ?;
+
+renameProfile:
+UPDATE profile SET name = :name WHERE id = :id;
+
+setProfileEmoji:
+UPDATE profile SET emoji = :emoji WHERE id = :id;

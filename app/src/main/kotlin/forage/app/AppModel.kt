@@ -66,7 +66,7 @@ enum class Screen { HOME, DISCOVER, SUBSCRIPTIONS, LIBRARY }
 /** Where in the library tab: its overview, or one of the lists it leads to. */
 enum class LibraryView { HUB, LIST, PLAYLISTS, PLAYLIST, LATER, TASTE }
 
-enum class ProfileDialog { NEW, DELETE, PRIVATE }
+enum class ProfileDialog { NEW, EDIT, DELETE, PRIVATE }
 
 /** The lists the library shows: the profile's likes, the history, each playlist, and what was turned down. */
 sealed interface LibrarySource {
@@ -2282,7 +2282,7 @@ class AppModel(
 
     fun switchProfile(to: ProfileRef) {
         profileMenuOpen = false
-        if (to == profile) return
+        if (to.same(profile)) return
         profile = to
         settings.lastProfile = to.name
         // Everything shown belongs to the old profile until reloaded.
@@ -2297,26 +2297,84 @@ class AppModel(
             loadProfiles()
             refreshPages()
         }
-        message = "Switched to \"${to.name}\""
+        message = "Switched to ${to.label}"
     }
 
-    /** Creates a profile and switches to it. Returns why it couldn't, or null. */
-    fun createProfile(name: String): String? {
+    /** Why [name] can't be a taste's name (besides [except]'s own), or null. */
+    private fun tasteNameProblem(name: String, except: ProfileRef? = null): String? = when {
+        name.isEmpty() -> "Give the taste a name"
+        name.length > 40 -> "Keep it under 40 characters"
+        name.equals(ProfileStore.EVERYTHING, ignoreCase = true) || name == ProfileStore.DEFAULT -> "That name is Everything's"
+        profiles.find(name)?.takeIf { !it.same(except) } != null -> "There's already a taste called \"$name\""
+        else -> null
+    }
+
+    /** Creates a taste and switches to it. Returns why it couldn't, or null. */
+    fun createProfile(name: String, emoji: String? = null): String? {
         val clean = name.trim()
-        if (clean.isEmpty()) return "Give the profile a name"
-        if (clean.length > 40) return "Keep it under 40 characters"
-        if (profiles.find(clean) != null) return "There's already a profile called \"$clean\""
-        val created = profiles.profile(clean)
+        tasteNameProblem(clean)?.let { return it }
+        val created = profiles.setEmoji(profiles.profile(clean), emoji)
         profileDialog = null
         switchProfile(created)
-        message = "Created \"$clean\". Like videos to give it a taste."
+        loadProfiles()
+        message = "Created ${created.label}. Like videos to give it a taste; they count in Everything too."
         return null
+    }
+
+    /** Renames the taste on screen and changes its emoji (Everything keeps its name). Returns why it couldn't, or null. */
+    fun editTaste(name: String, emoji: String?): String? {
+        var edited = profile
+        if (!edited.isEverything) {
+            val clean = name.trim()
+            tasteNameProblem(clean, except = edited)?.let { return it }
+            if (clean != edited.name) {
+                edited = profiles.rename(edited, clean)
+                settings.lastProfile = clean
+            }
+        }
+        edited = profiles.setEmoji(edited, emoji)
+        profile = edited
+        profileDialog = null
+        loadProfiles()
+        return null
+    }
+
+    /**
+     * A new taste from one of the topics of the taste on screen: its liked videos, named after it.
+     * Stays on this taste; Discover's chips switch.
+     */
+    fun makeTasteFrom(topic: forage.core.recommend.Cluster) {
+        val base = topic.label.replaceFirstChar { it.uppercase() }.take(40).trim()
+        var name = base
+        var n = 2
+        while (tasteNameProblem(name) != null) name = "${base.take(36)} ${n++}"
+        val ids = topic.videos.map { it.id }
+        launchQuiet {
+            val made = profiles.createWith(name, null, ids)
+            loadProfiles()
+            message = "Made the taste ${made.label} from ${ids.size} videos. Switch to it on Discover."
+        }
+    }
+
+    /** Likes [ids] for [taste] (another than the one on screen, say), and so in Everything too. */
+    fun likeInto(ids: List<PlatformId>, taste: ProfileRef) = launchQuiet {
+        profiles.mark(taste, ids, VideoState.LIKED)
+        if (taste.same(profile) || profile.isEverything) {
+            topicsCurrent = false
+            loadRows()
+            refreshPages()
+        }
+        loadProfiles()
+        fetchMissingDetails(ids)
+        message = "Liked for ${taste.label}"
     }
 
     /** Deletes the open profile and switches to another. The last profile can't be deleted. */
     fun deleteProfile() {
         val doomed = profile
-        val next = profiles.profiles().firstOrNull { it != doomed } ?: return
+        // Everything stays: it holds every like.
+        if (doomed.isEverything) return
+        val next = profiles.profiles().firstOrNull { it.isEverything } ?: profiles.profiles().firstOrNull { !it.same(doomed) } ?: return
         profileDialog = null
         switchProfile(next)
         launchQuiet {
@@ -2324,11 +2382,14 @@ class AppModel(
             loadProfiles()
         }
         closeAllVideos()
-        message = "Deleted \"${doomed.name}\". The library and watch later queue are unchanged."
+        message = "Deleted ${doomed.label}. Its likes stay in Everything; the library and watch later queue are unchanged."
     }
 
     private fun loadProfiles() {
-        profileList = profiles.profiles().map { it to profiles.entries(it, VideoState.LIKED).size }
+        // Everything first, then the tastes as made.
+        profileList = profiles.profiles().sortedBy { !it.isEverything }.map { it to profiles.entries(it, VideoState.LIKED).size }
+        // The one on screen as it's stored now (a name or emoji changed, here or on another device).
+        profileList.firstOrNull { it.first.same(profile) }?.first?.let { if (it != profile) profile = it }
     }
 
     /** The platforms links can be added from in this vault, for the add dialog. */

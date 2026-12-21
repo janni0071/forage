@@ -336,7 +336,7 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
             Table("subscription", listOf("channel_id"), listOf("channel_id", "name", "added_at", "seen_at", "bell"), "added_at"),
             Table("watch_later", listOf("video_id"), listOf("video_id", "added_at"), "added_at"),
             Table("playback_position", listOf("video_id"), listOf("video_id", "position_seconds", "duration_seconds", "updated_at"), "updated_at"),
-            Table("profile", listOf("name"), listOf("name", "created_at"), "created_at"),
+            Table("profile", listOf("name"), listOf("name", "created_at", "emoji"), "created_at"),
             Table("profile_video", listOf("profile", "video_id"), listOf("profile", "video_id", "state", "weight", "source", "changed_at"), "changed_at"),
             Table("preference", listOf("key"), listOf("key", "value"), null),
         )

@@ -277,7 +277,7 @@ class DesktopModelTest {
         model.selectVisible()
         model.markSelected(VideoState.LIKED)
         assertEquals("Default", model.profile.name)
-        assertTrue("already" in model.createProfile("Default")!!)
+        assertTrue("Everything" in model.createProfile("Default")!!)
         assertTrue(model.createProfile("  ")!!.isNotEmpty())
 
         assertEquals(null, model.createProfile("Evening"))

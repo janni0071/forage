@@ -1,5 +1,7 @@
 package forage.app.ui
 
+import androidx.compose.material.icons.outlined.AddCircleOutline
+
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -66,7 +68,11 @@ fun TopicsScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
         val head: @Composable () -> Unit = { Column {
             BackLink("Library", model::back)
-            ScreenHeader("Your taste", "What your likes are about. Pin a topic to get picks from it in every batch; mute one to get none.") {
+            ScreenHeader(
+                if (model.profile.isEverything) "Your taste" else "Your taste: ${model.profile.label}",
+                "What your likes are about. Pin a topic to get picks from it in every batch, mute one to get none, " +
+                    "or make it a taste of its own, with its own Discover.",
+            ) {
                 AccentButton(
                     if (model.topics.isEmpty()) "Show topics" else if (model.topicsCurrent) "Refresh" else "Refresh (likes changed)",
                     Icons.Outlined.Refresh, enabled = model.job == null, onClick = model::loadTopics,
@@ -175,6 +181,9 @@ private fun TopicCard(model: AppModel, topic: Cluster) {
                     PreferenceButton(Icons.Outlined.VisibilityOff, "Mute", "Muted", muted) {
                         model.setTopicPreference(topic, if (muted) null else TopicPreference.MUTED)
                     }
+                    // Its likes as a taste of their own, for a Discover of just this.
+                    val made = model.profileList.any { (t, _) -> t.name.equals(topic.label, ignoreCase = true) }
+                    if (!made) PreferenceButton(Icons.Outlined.AddCircleOutline, "Make it a taste", "Made a taste", false) { model.makeTasteFrom(topic) }
                 }
             }
         }

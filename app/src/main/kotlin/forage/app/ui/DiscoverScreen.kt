@@ -2,6 +2,10 @@
 
 package forage.app.ui
 
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+
+import androidx.compose.material.icons.outlined.Add
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -83,6 +87,7 @@ fun DiscoverScreen(model: AppModel) {
     val header: @Composable () -> Unit = {
         Column {
             Header(model)
+            TasteChips(model)
             if (model.picksQuick) QuickPicksNote(model)
             else if (model.topics.isNotEmpty()) TopicStrip(model)
         }
@@ -250,14 +255,52 @@ private fun ModelReadiness(model: AppModel) {
     }
 }
 
-/** The profile's topics as a row of chips; the full view with pin and mute is on the Topics screen. */
+/**
+ * Which taste Discover is for: Everything and each taste as chips (one tap switches, and Discover
+ * shows that taste's picks), and a new one.
+ */
 @Composable
-private fun TopicStrip(model: AppModel) {
+private fun TasteChips(model: AppModel) {
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(end = scrollbarGap()).horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().padding(top = 10.dp, end = scrollbarGap()).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text("For", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        for ((taste, _) in model.profileList) {
+            val current = taste.same(model.profile)
+            androidx.compose.material3.FilterChip(
+                selected = current,
+                onClick = { if (!current) model.switchProfile(taste) },
+                label = { Text(taste.label, maxLines = 1) },
+                shape = RoundedCornerShape(10.dp),
+            )
+        }
+        androidx.compose.material3.AssistChip(
+            onClick = { model.profileDialog = forage.app.ProfileDialog.NEW },
+            label = { Text("New taste", maxLines = 1) },
+            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            shape = RoundedCornerShape(10.dp),
+        )
+    }
+}
+
+/**
+ * The taste's topics as a row of chips after "Your taste", where they're seen, pinned, muted or
+ * made tastes of their own.
+ */
+@Composable
+private fun TopicStrip(model: AppModel) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, end = scrollbarGap()).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = { model.openLibrary(forage.app.LibraryView.TASTE) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text("Your taste", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
         for (topic in model.topics.filter { !it.isVaried }) {
             val c = MaterialTheme.colorScheme
             val (container, content, prefix) = when (topic.preference) {

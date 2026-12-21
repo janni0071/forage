@@ -1,5 +1,11 @@
 package forage.app.ui
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+
+import androidx.compose.ui.input.pointer.pointerInput
+
+import androidx.compose.foundation.combinedClickable
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -256,7 +262,32 @@ private fun Main(model: AppModel, page: VideoPage, maxWidth: Dp, uprightHeight: 
         val rejected = page.state == VideoState.NOT_INTERESTED
         val inPlaylists = page.inLibrary.playlists
         val actions: @Composable RowScope.() -> Unit = {
-            PageAction(if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked) { model.choose(VideoState.LIKED) }
+            // Held (or right-clicked): like it for another taste, without switching to it.
+            var likeFor by remember { mutableStateOf(false) }
+            Box(if (LocalCompact.current) Modifier.weight(1f) else Modifier) {
+                PageAction(
+                    if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, if (liked) "Liked" else "Like", liked,
+                    fill = LocalCompact.current,
+                    onLongClick = { if (model.profileList.size > 1) likeFor = true },
+                ) { model.choose(VideoState.LIKED) }
+                androidx.compose.material3.DropdownMenu(expanded = likeFor, onDismissRequest = { likeFor = false }) {
+                    Text(
+                        "Like for",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                    for ((taste, _) in model.profileList) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            leadingIcon = { TasteBadge(taste, size = 28) },
+                            text = { Text(taste.shownName + if (taste.same(model.profile)) " (this one)" else "") },
+                            onClick = {
+                                likeFor = false
+                                if (taste.same(model.profile)) { if (!liked) model.choose(VideoState.LIKED) } else model.likeInto(listOf(page.id), taste)
+                            },
+                        )
+                    }
+                }
+            }
             PageAction(if (rejected) Icons.Filled.Block else Icons.Outlined.Block, "Not interested", rejected) { model.choose(VideoState.NOT_INTERESTED) }
             PageAction(
                 if (page.inLibrary.savedForLater) Icons.Filled.WatchLater else Icons.Outlined.WatchLater,
@@ -418,15 +449,37 @@ private fun CreatorRow(model: AppModel, creator: Creator, following: Boolean) {
 
 /** A round button with its label below, as in a phone's share sheet; filled while it's on. */
 @Composable
-private fun RowScope.PageAction(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun RowScope.PageAction(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) =
+    PageActionContent(icon, label, active, if (LocalCompact.current) Modifier.weight(1f) else Modifier.width(104.dp), null, onClick)
+
+/** [PageAction] inside a box of its own (with a menu beside it): [fill] takes the box's width, as on a phone. */
+@Composable
+private fun PageAction(icon: ImageVector, label: String, active: Boolean, fill: Boolean, onLongClick: (() -> Unit)?, onClick: () -> Unit) =
+    PageActionContent(icon, label, active, if (fill) Modifier.fillMaxWidth() else Modifier.width(104.dp), onLongClick, onClick)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PageActionContent(icon: ImageVector, label: String, active: Boolean, size: Modifier, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
         Modifier
             // A phone shares its width out among them, so a long label takes two lines there; a
             // window has room for one.
-            .then(if (LocalCompact.current) Modifier.weight(1f) else Modifier.width(104.dp))
+            .then(size)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick == null) Modifier.clickable(onClick = onClick)
+                else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    // A right click, with a mouse, does what holding does.
+                    .pointerInput(onLongClick) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press && event.buttons.isSecondaryPressed) onLongClick()
+                            }
+                        }
+                    },
+            )
             .pointerHoverIcon(PointerIcon.Hand)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
