@@ -79,4 +79,16 @@ class TastesModelTest {
         model.dismissTasteIntro()
         assertTrue(model.tasteIntroShown && model.settings.tasteIntroShown)
     }
+
+    @Test
+    fun `a pick's reason reads as lines`() {
+        assertEquals(
+            listOf("Like “Hand-cut dovetails” and 2 more you liked.", "In your topic “Woodwork”.", "YouTube shows it next to “Planes”.", "Found by searching “joinery”."),
+            forage.app.ui.explainPick("similar to 3 videos in your profile, e.g. \"Hand-cut dovetails\"; near your Woodwork topic", "related to \"Planes\"; search \"joinery\""),
+        )
+        assertEquals(
+            listOf("From a channel you don't follow or watch yet.", "In your topic “Chess”.", "Like “The Sicilian”, which you liked.", "Uploaded lately, and you often watch this kind of video soon after it's out."),
+            forage.app.ui.explainPick("new channel near your Chess topic; similar to \"The Sicilian\"; recent upload", ""),
+        )
+    }
 }
