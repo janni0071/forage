@@ -141,6 +141,8 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
                 if (playing === playback) {
                     mpv = session
                     session.start()
+                    sentScale = null
+                    fitControls()
                 }
             }
         }, "mpv-embedded-start").apply { isDaemon = true }.start()
@@ -211,6 +213,8 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
         // window is never hidden while a video is on the page.
         val aside = covered || starting
         SideEffect {
+            areaHeight = all.height
+            fitControls()
             if (aside) canvas.setBounds(0, 0, 1, 1)
             // Inside the panel the canvas keeps the whole area's size, offset by what's cut off.
             else canvas.setBounds(
@@ -231,6 +235,20 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
         )
     }
 
+    /** The player area's height in the window's pixels, for the controls' size. */
+    private var areaHeight = 0f
+    private var sentScale: Double? = null
+
+    /** mpv's controls at the size for the area now ([controlsScale]), told to mpv when it changes. */
+    private fun fitControls() {
+        val session = mpv ?: return
+        if (areaHeight < 1f) return
+        val scale = controlsScale(areaHeight, awtScale)
+        if (scale == sentScale) return
+        sentScale = scale
+        session.controlsScale(scale)
+    }
+
     private fun ui(block: () -> Unit) = SwingUtilities.invokeLater(block)
 
     private companion object {
@@ -238,4 +256,19 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
         const val STARTING_MILLIS = 20_000
         const val REPORT_EVERY_MILLIS = 2_000L
     }
+}
+
+/** On the page: mpv's controls this much bigger than their size in pixels (1 was still small there). */
+internal const val PAGE_CONTROLS = 1.4
+
+/**
+ * The size of mpv's controls for a player area [heightPx] high (in pixels), on a screen scaled by
+ * [screenScale]: at least [PAGE_CONTROLS] (times the screen's scale, so a sharper screen doesn't
+ * shrink them); in a bigger area (full screen) growing with it as in mpv's own window (its
+ * default: sized for a 720 pixel high video). In steps of 0.05, so a resize by a pixel doesn't
+ * resize them.
+ */
+internal fun controlsScale(heightPx: Float, screenScale: Float): Double {
+    val scale = maxOf(PAGE_CONTROLS * screenScale, heightPx / 720.0)
+    return kotlin.math.round(scale * 20) / 20
 }
