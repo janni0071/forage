@@ -225,4 +225,20 @@ class SyncLogTest {
         assertEquals(listOf(false), desktop.library.following().map { it.bell })
         assertEquals(desktop.library.following().single().seenAt, phone.library.following().single().seenAt)
     }
+
+    @Test
+    fun `a change made here after the point looked up to isn't taken for one that arrived`() {
+        val (a, b) = pair()
+        val start = a.log.counter
+        b.library.saveForLater(x)
+        sync(a, b)
+        // How far the log went when the round ended: only arrivals so far.
+        val upTo = a.log.counter
+        // Then, before it's counted as sent, a change here.
+        a.library.saveForLater(y)
+        assertEquals(false, a.log.changedHereAfter(start, upTo))
+        // It's after upTo, so it still counts as unsent.
+        assertTrue(a.log.counter > upTo)
+        assertEquals(true, a.log.changedHereAfter(upTo))
+    }
 }
