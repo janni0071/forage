@@ -13,22 +13,36 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
 
-/** One row's change: which table and key, when and where it changed, and its values now (null: deleted). */
-data class Change(val table: String, val key: JsonArray, val ts: Long, val origin: String, val values: Map<String, JsonElement>?)
+/**
+ * One row's change: which table and key, when and where it changed, and its values now (null:
+ * deleted). [fields]: when each field last changed, for tables whose fields change on their own
+ * (null from an older Forage, or for other tables: the row's time counts for all of them).
+ */
+data class Change(
+    val table: String, val key: JsonArray, val ts: Long, val origin: String, val values: Map<String, JsonElement>?,
+    val fields: Map<String, Long>? = null,
+)
 
 /**
  * The library's change log, for sync. SQLite triggers note every row of the synced tables that
  * changes (its table and key, when, and on which device), so nothing that writes the library has
  * to know about sync. A change is sent as the row as it is now (or as gone); a device applies a
  * change only if it's later than what it has for that row ("latest wins", per row), and a removal
- * stays noted, so a row deleted on one device doesn't come back from another.
+ * stays noted, so a row deleted on one device doesn't come back from another. In a table whose
+ * fields change on their own ([Table.fieldwise]: a subscription's bell, and when its uploads were
+ * last seen), each field's last change is noted too, and the latest of each field wins: a bell
+ * switched off on one device stays off when the other device then merely looks at its subscriptions.
  *
  * Times are this device's clock in milliseconds, but never earlier than the latest change seen from
  * anywhere, so a change made after receiving one always wins over it, whatever the clocks say.
  */
 class SyncLog(private val driver: SqlDriver, private val transacter: Transacter) {
     /** A synced table: its key, the columns that sync, and a column with a time in seconds for the first snapshot. */
-    internal class Table(val name: String, val key: List<String>, val columns: List<String>, val stamp: String?)
+    internal class Table(
+        val name: String, val key: List<String>, val columns: List<String>, val stamp: String?,
+        /** Its fields change on their own: each field's last change is noted, and the latest of each wins. */
+        val fieldwise: Boolean = false,
+    )
 
     /** This device's id, made the first time sync starts. */
     val device: String
@@ -167,7 +181,8 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
         val changes = picked.mapNotNull { row ->
             val table = tables[row.table] ?: return@mapNotNull null
             val key = Json.parseToJsonElement(row.key).jsonArray
-            Change(table.name, key, row.ts, row.origin ?: me, read(table, key))
+            val values = read(table, key)
+            Change(table.name, key, row.ts, row.origin ?: me, values, if (table.fieldwise && values != null) fieldTimes(table, row.key) else null)
         }
         return Batch(changes, upTo, more)
     }
@@ -196,8 +211,33 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
                 val local = driver.executeQuery(null, "SELECT ts, origin FROM sync_row WHERE tbl = ? AND row_key = ?", { c ->
                     QueryResult.Value(if (c.next().value) c.getLong(0)!! to (c.getString(1) ?: me) else null)
                 }, 2) { bindString(0, table.name); bindString(1, keyText) }.value
-                if (local != null && (local.first > change.ts || (local.first == change.ts && local.second >= change.origin))) continue
+                fun later(ts: Long, than: Pair<Long, String>?) = than == null || ts > than.first || (ts == than.first && change.origin > than.second)
+                // Field by field where the row is here and its fields change on their own: the later of each.
+                if (table.fieldwise && change.values != null && local != null && exists(table, change.key)) {
+                    val mine = fieldTimes(table, keyText)
+                    val keys = table.key.toSet()
+                    val newer = change.values.filterKeys { it !in keys }.filter { (column, _) ->
+                        later(change.fields?.get(column) ?: change.ts, (mine[column] ?: local.first) to local.second)
+                    }
+                    if (newer.isEmpty()) continue
+                    update(table, change.key, newer)
+                    for (column in newer.keys) noteField(table.name, keyText, column, change.fields?.get(column) ?: change.ts)
+                    seq++
+                    // The row's time: the latest of its fields, here or there.
+                    val ts = maxOf(local.first, change.ts)
+                    val origin = if (ts == change.ts) change.origin.takeIf { it != me } else local.second.takeIf { it != me }
+                    driver.execute(null, "INSERT OR REPLACE INTO sync_row (tbl, row_key, ts, origin, seq) VALUES (?, ?, ?, ?, ?)", 5) {
+                        bindString(0, table.name); bindString(1, keyText); bindLong(2, ts); bindString(3, origin); bindLong(4, seq)
+                    }
+                    applied++
+                    continue
+                }
+                if (!later(change.ts, local)) continue
                 if (change.values == null) delete(table, change.key) else write(table, change.key, change.values)
+                if (table.fieldwise) {
+                    clearFields(table.name, keyText)
+                    change.fields?.forEach { (column, ts) -> noteField(table.name, keyText, column, ts) }
+                }
                 seq++
                 driver.execute(null, "INSERT OR REPLACE INTO sync_row (tbl, row_key, ts, origin, seq) VALUES (?, ?, ?, ?, ?)", 5) {
                     bindString(0, table.name); bindString(1, keyText); bindLong(2, change.ts)
@@ -213,6 +253,43 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
     }
 
     // Reading and writing rows by key.
+
+    /** When each field of a row last changed, where noted (a fieldwise table's). */
+    private fun fieldTimes(table: Table, keyText: String): Map<String, Long> =
+        driver.executeQuery(null, "SELECT col, ts FROM sync_col WHERE tbl = ? AND row_key = ?", { c ->
+            val map = HashMap<String, Long>()
+            while (c.next().value) map[c.getString(0)!!] = c.getLong(1)!!
+            QueryResult.Value(map)
+        }, 2) { bindString(0, table.name); bindString(1, keyText) }.value
+
+    private fun noteField(table: String, keyText: String, column: String, ts: Long) {
+        driver.execute(null, "INSERT OR REPLACE INTO sync_col (tbl, row_key, col, ts) VALUES (?, ?, ?, ?)", 4) {
+            bindString(0, table); bindString(1, keyText); bindString(2, column); bindLong(3, ts)
+        }
+    }
+
+    private fun clearFields(table: String, keyText: String) {
+        driver.execute(null, "DELETE FROM sync_col WHERE tbl = ? AND row_key = ?", 2) { bindString(0, table); bindString(1, keyText) }
+    }
+
+    private fun exists(table: Table, key: JsonArray): Boolean {
+        val (where, args) = match(table, key)
+        return driver.executeQuery(null, "SELECT 1 FROM \"${table.name}\" t WHERE $where", { c -> QueryResult.Value(c.next().value) }, args.size) {
+            args.forEachIndexed { i, a -> SqlJson.bind(this, i, a) }
+        }.value
+    }
+
+    /** Some fields of a row that's here, the rest as they are. */
+    private fun update(table: Table, key: JsonArray, values: Map<String, JsonElement>) {
+        val present = SqlJson.columns(driver, table.name).toSet()
+        val columns = values.keys.filter { it in present }
+        if (columns.isEmpty()) return
+        val (where, args) = match(table, key, alias = "")
+        driver.execute(null, "UPDATE \"${table.name}\" SET ${columns.joinToString { "\"$it\" = ?" }} WHERE $where", columns.size + args.size) {
+            columns.forEachIndexed { i, c -> SqlJson.bind(this, i, values[c]) }
+            args.forEachIndexed { i, a -> SqlJson.bind(this, columns.size + i, a) }
+        }
+    }
 
     private fun read(table: Table, key: JsonArray): Map<String, JsonElement>? {
         val columns = table.columns.filter { it != "profile" }
@@ -299,13 +376,20 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
         fun known(row: String) = if (t == "profile_video") " AND ${profileName("$row.")} IS NOT NULL" else ""
         val active = "(SELECT applying FROM sync_state) = 0"
         val changed = table.columns.filter { it != "profile" }.joinToString(" OR ") { "OLD.\"$it\" IS NOT NEW.\"$it\"" }
+        // A fieldwise table's fields: each one that changed noted with the change's time (the old
+        // note first, as with rows); a row added or removed starts its fields afresh.
+        val fieldNotes = if (!table.fieldwise) "" else table.columns.filter { it !in table.key }.joinToString(" ") { c ->
+            "DELETE FROM sync_col WHERE tbl = '$t' AND row_key = ${keyOf(table, "NEW.")} AND col = '$c' AND OLD.\"$c\" IS NOT NEW.\"$c\"; " +
+                "INSERT INTO sync_col (tbl, row_key, col, ts) SELECT '$t', ${keyOf(table, "NEW.")}, '$c', clock FROM sync_state WHERE OLD.\"$c\" IS NOT NEW.\"$c\";"
+        }
+        fun freshFields(row: String) = if (!table.fieldwise) "" else "DELETE FROM sync_col WHERE tbl = '$t' AND row_key = ${keyOf(table, "$row.")};"
         val list = mutableListOf(
-            "CREATE TRIGGER sync_${t}_insert AFTER INSERT ON \"$t\" WHEN $active${own("NEW")}${known("NEW")} BEGIN $tick ${note(keyOf(table, "NEW."))} END",
+            "CREATE TRIGGER sync_${t}_insert AFTER INSERT ON \"$t\" WHEN $active${own("NEW")}${known("NEW")} BEGIN $tick ${note(keyOf(table, "NEW."))} ${freshFields("NEW")} END",
             "CREATE TRIGGER sync_${t}_update AFTER UPDATE ON \"$t\" WHEN $active${own("NEW")}${known("NEW")} AND ($changed) BEGIN $tick " +
                 note(keyOf(table, "NEW.")) +
                 // A changed key (a renamed playlist): the old one is gone.
-                " " + note(keyOf(table, "OLD."), "${keyOf(table, "OLD.")} IS NOT ${keyOf(table, "NEW.")}") + " END",
-            "CREATE TRIGGER sync_${t}_delete AFTER DELETE ON \"$t\" WHEN $active${own("OLD")}${known("OLD")} BEGIN $tick ${note(keyOf(table, "OLD."))} END",
+                " " + note(keyOf(table, "OLD."), "${keyOf(table, "OLD.")} IS NOT ${keyOf(table, "NEW.")}") + " $fieldNotes END",
+            "CREATE TRIGGER sync_${t}_delete AFTER DELETE ON \"$t\" WHEN $active${own("OLD")}${known("OLD")} BEGIN $tick ${note(keyOf(table, "OLD."))} ${freshFields("OLD")} END",
         )
         if (t == "profile") {
             // A renamed profile: its likes are known by its name elsewhere, so they move too.
@@ -333,7 +417,8 @@ class SyncLog(private val driver: SqlDriver, private val transacter: Transacter)
             Table("watch_event", listOf("video_id", "watched_at"), listOf("video_id", "watched_at"), "watched_at"),
             Table("playlist", listOf("name"), listOf("name", "created_at"), "created_at"),
             Table("playlist_item", listOf("playlist", "video_id"), listOf("playlist", "video_id", "added_at", "position"), "added_at"),
-            Table("subscription", listOf("channel_id"), listOf("channel_id", "name", "added_at", "seen_at", "bell"), "added_at"),
+            // The bell and when the uploads were last seen change on their own (seen at every visit).
+            Table("subscription", listOf("channel_id"), listOf("channel_id", "name", "added_at", "seen_at", "bell"), "added_at", fieldwise = true),
             Table("watch_later", listOf("video_id"), listOf("video_id", "added_at"), "added_at"),
             Table("playback_position", listOf("video_id"), listOf("video_id", "position_seconds", "duration_seconds", "updated_at"), "updated_at"),
             Table("profile", listOf("name"), listOf("name", "created_at", "emoji"), "created_at"),
