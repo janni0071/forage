@@ -34,6 +34,14 @@ object SingleInstance {
         true
     }.getOrDefault(false)
 
+    /** Whether a Forage runs on [dataDir] (it answers on its socket), without asking it anything. */
+    fun running(dataDir: File): Boolean = runCatching {
+        val file = socketFile(dataDir)
+        if (!file.exists()) return false
+        SocketChannel.open(StandardProtocolFamily.UNIX).use { it.connect(UnixDomainSocketAddress.of(file.toPath())) }
+        true
+    }.getOrDefault(false)
+
     /**
      * Listens for later starts on [dataDir], each one's message to [received] (on this thread's
      * own listener thread: the caller moves it where it belongs). Closing stops it and removes the socket.

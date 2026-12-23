@@ -57,6 +57,11 @@ fun dataDir(args: Array<String>): File {
 fun main(args: Array<String>) {
     // ONNX Runtime (the recommendation model) reports to Microsoft unless this is set before it loads.
     ProcessEnvironment.set(forage.embedding.onnx.ORT_DISABLE_TELEMETRY, "1")
+    // Started by the timer to look for new uploads with Forage closed: that, without a window, and done.
+    if (BackgroundCheck.ARG in args) {
+        runCatching { BackgroundCheck.run(dataDir(args)) }
+        kotlin.system.exitProcess(0)
+    }
     // Before any window: the taskbar knows the window by this name.
     nameWindowClass()
     val dir = dataDir(args)

@@ -16,6 +16,14 @@ internal object DesktopNotices : UploadNotices {
     @Volatile
     var onOpen: (String) -> Unit = {}
 
+    /**
+     * True in a Forage started only to look ([BackgroundCheck]), which quits right after: each
+     * notification then waits for its click in a process of its own, which starts Forage with the
+     * video's link.
+     */
+    @Volatile
+    var detached = false
+
     private val linux = "linux" in System.getProperty("os.name").lowercase()
     private val notifySend: String? by lazy { if (linux) Programs.find("notify-send") else null }
     private val traySupported: Boolean by lazy { runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false) }
@@ -29,6 +37,7 @@ internal object DesktopNotices : UploadNotices {
         // A handful at most: the rest are in Subscriptions.
         val shown = uploads.take(MAX_AT_ONCE)
         when {
+            notifySend != null && detached -> shown.forEach { u -> runCatching { notifyDetached(notifySend!!, u) } }
             notifySend != null -> shown.forEach { u -> Thread({ runCatching { notifyLinux(notifySend!!, u) } }, "forage-notice").apply { isDaemon = true }.start() }
             traySupported -> shown.forEach { u -> runCatching { notifyTray(u) } }
         }
@@ -38,15 +47,56 @@ internal object DesktopNotices : UploadNotices {
      * One notification through `notify-send`, waiting for a click (its default action, or Watch)
      * to open the video. Versions too old for actions (before libnotify 0.7.9) show it without.
      */
+    /** With Forage closed (Linux, a background check's): the timer looks while there's a bell. */
+    override fun checkInBackground(on: Boolean) = BackgroundCheck.schedule(on)
+
+    /** notify-send's options for [upload]'s notification, before its actions and text. */
+    private fun baseArgs(program: String, picture: File?) = buildList {
+        add(program)
+        add("--app-name=Forage")
+        appIcon()?.let { add("--icon=${it.path}") }
+        add("--hint=string:desktop-entry:$windowClass")
+        picture?.let { add("--hint=string:image-path:${it.toURI()}") }
+    }
+
+    /** Whether this notify-send has actions and waits for them (libnotify 0.7.9 and later). */
+    private val actions: Boolean by lazy {
+        val program = notifySend ?: return@lazy false
+        runCatching {
+            val help = ProcessBuilder(program, "--help").redirectErrorStream(true).start()
+            val text = help.inputStream.bufferedReader().readText()
+            help.waitFor(5, TimeUnit.SECONDS)
+            "--action" in text
+        }.getOrDefault(false)
+    }
+
+    /**
+     * One notification from a Forage that quits right after: notify-send waits for a click in a
+     * session of its own (setsid), and on one starts the installed Forage with the video's link
+     * (handed to Forage if it's open by then). The picture stays in Forage's cache for the
+     * notification to show; old ones are cleared at the next look.
+     */
+    private fun notifyDetached(program: String, upload: NewUpload) {
+        val picture = upload.pictureUrl?.let { download(it, keep = true) }
+        val launcher = BackgroundCheck.launcher
+        val clickable = actions && launcher != null
+        val args = baseArgs(program, picture) + (if (clickable) listOf("--action=default=Watch", "--action=watch=Watch", "--wait") else emptyList()) +
+            listOf(upload.video.title, upload.creator)
+        // The notification's command comes in as the script's arguments: nothing is quoted into the script.
+        val script = if (clickable) "a=\$(\"\$@\" 2>/dev/null); case \"\$a\" in *default*|*watch*) exec \"\$FORAGE_LAUNCHER\" \"\$FORAGE_LINK\" ;; esac"
+        else "exec \"\$@\""
+        val command = listOfNotNull(Programs.find("setsid")) + listOf("sh", "-c", script, "sh") + args
+        ProcessBuilder(command).apply {
+            environment()["FORAGE_LAUNCHER"] = launcher.orEmpty()
+            environment()["FORAGE_LINK"] = upload.link
+            redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            redirectError(ProcessBuilder.Redirect.DISCARD)
+        }.start()
+    }
+
     private fun notifyLinux(program: String, upload: NewUpload) {
         val picture = upload.pictureUrl?.let(::download)
-        val base = buildList {
-            add(program)
-            add("--app-name=Forage")
-            appIcon()?.let { add("--icon=${it.path}") }
-            add("--hint=string:desktop-entry:$windowClass")
-            picture?.let { add("--hint=string:image-path:${it.toURI()}") }
-        }
+        val base = baseArgs(program, picture)
         val text = listOf(upload.video.title, upload.creator)
         val withActions = base + listOf("--action=default=Watch", "--action=watch=Watch", "--wait") + text
         val process = ProcessBuilder(withActions).redirectErrorStream(true).start()
@@ -91,13 +141,22 @@ internal object DesktopNotices : UploadNotices {
         return File(launcher).parentFile?.parentFile?.resolve("lib/Forage.png")?.takeIf { it.isFile }
     }
 
-    /** The video's picture in a temporary file, for the notification; null if it doesn't come. */
-    private fun download(url: String): File? = runCatching {
+    /**
+     * The video's picture in a file, for the notification; null if it doesn't come. [keep]: in
+     * Forage's cache, outliving this Forage (a background check's), old ones cleared now; else a
+     * temporary file gone when Forage quits.
+     */
+    private fun download(url: String, keep: Boolean = false): File? = runCatching {
         val connection = java.net.URI(url).toURL().openConnection().apply {
             connectTimeout = 10_000
             readTimeout = 10_000
         }
-        val file = File.createTempFile("forage-notice", ".jpg").apply { deleteOnExit() }
+        val file = if (keep) {
+            val dir = File(System.getenv("XDG_CACHE_HOME") ?: (System.getProperty("user.home") + "/.cache"), "forage/notices").apply { mkdirs() }
+            val old = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)
+            dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+            File.createTempFile("notice", ".jpg", dir)
+        } else File.createTempFile("forage-notice", ".jpg").apply { deleteOnExit() }
         connection.getInputStream().use { input -> file.outputStream().use { input.copyTo(it) } }
         file
     }.getOrNull()
