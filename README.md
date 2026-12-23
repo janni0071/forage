@@ -12,15 +12,20 @@ like, with the reason for each pick. No account, no server, no tracking.
 ## What it does
 
 - **Recommendations when you ask.** Discover suggests videos from what you like, grouped by the
-  topics your likes fall into, each with why it was picked. Nothing plays by itself and there's no
-  endless feed. The model behind it runs on your device.
+  topics your likes fall into, each with its topic and, a tap away, why it was picked. Nothing plays
+  by itself and there's no endless feed. The model behind it runs on your device.
+- **Tastes.** Keep separate sets of likes, such as 🎮 Gaming or 🎓 Learning, and let Discover pick
+  from one of them. Make one from a topic of yours in a tap, or hold Like to file a video under one.
+  Everything you like also counts towards **Everything**, the taste Discover starts with.
 - **Your library, no account.** Watch history, likes, playlists, a watch-later queue,
   subscriptions with their new uploads, and where you left off in each video. Every creator has a
-  page with all their videos, newest or most popular first, and a bell for a notification when
-  they upload.
+  page with all their videos and playlists, newest or most popular first, and a bell for a
+  notification when they upload (on Android and Linux also with Forage closed).
 - **Bring your YouTube along.** Import from Google Takeout, or from NewPipe, FreeTube or LibreTube.
-- **Play it your way.** On Android, videos play right in Forage, without ads. On Linux, in mpv
-  (Forage sets it up in one click), FreeTube or your browser.
+- **Play it your way.** Videos play right in Forage, without ads: on Android in its own player, on
+  Linux with mpv inside Forage's window (Forage sets it up in one click). Or choose mpv in a window
+  of its own, FreeTube or your browser. On Windows, mpv is recommended and playing inside Forage is
+  experimental.
 - **Sync without a server.** Pair your phone, tablet and computers over your home Wi-Fi, encrypted;
   your library stays the same on all of them.
 - **A private vault.** A second library, encrypted and hidden until you unlock it with a PIN, kept
@@ -82,7 +87,7 @@ Everything Forage knows lives on your devices. It has no account, no analytics a
 its own. It contacts only:
 
 - **YouTube**, for what you ask for: searches, video details, your subscriptions' new uploads, and
-  thumbnails. Playing in Forage on Android streams from YouTube too. No account is used.
+  thumbnails. Playing in Forage streams from YouTube too. No account is used.
 - **Hugging Face**, once, to download the recommendation model (118 MB; on phones over Wi-Fi only,
   unless you say otherwise).
 - **GitHub**, when you set up mpv (to download yt-dlp and Deno, and to keep yt-dlp up to date),
