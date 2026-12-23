@@ -448,7 +448,6 @@ private fun CreatorRow(model: AppModel, creator: Creator, following: Boolean) {
             // The name takes the room, so Follow buttons line up at the right, one under the other.
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (opens) Text("All their videos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (creator.id != null) {

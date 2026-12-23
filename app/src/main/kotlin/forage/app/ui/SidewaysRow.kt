@@ -38,9 +38,10 @@ import kotlinx.coroutines.launch
 /**
  * A row of cards that scrolls sideways. A phone swipes it; with a mouse, which has no sideways
  * wheel, arrows show at its ends while the pointer is over it (Shift and the wheel, or a
- * touchpad's sideways swipe, scroll it too). A row looked at from its start stays at its start
- * when something new arrives in front (a like synced from another device), rather than keeping
- * the card that used to be first in view and the new one out of sight to its left.
+ * touchpad's sideways swipe, scroll it too). It shows its newest first: as it comes on screen
+ * (back on Home, say), and whenever something new arrives in front (a like synced from another
+ * device, a new upload), rather than keeping the card that was in view and the new ones out of
+ * sight to its left.
  */
 @Composable
 fun <T> SidewaysRow(
@@ -58,10 +59,9 @@ fun <T> SidewaysRow(
     val hovered by hover.collectIsHoveredAsState()
     val first = items.firstOrNull()?.let(key)
     LaunchedEffect(first) {
-        // After the row is laid out with the new card: one card in front of where the row was
-        // means it was at its start, so it goes back there.
+        // After the row is laid out with what's now first: back to its start, wherever it was.
         withFrameNanos { }
-        if (state.firstVisibleItemIndex == 1 && state.firstVisibleItemScrollOffset == 0) state.scrollToItem(0)
+        if (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0) state.scrollToItem(0)
     }
     Box(modifier.hoverable(hover)) {
         LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(spacing)) {

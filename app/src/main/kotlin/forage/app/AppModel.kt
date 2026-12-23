@@ -1264,10 +1264,10 @@ class AppModel(
 
     /**
      * Opening a video starts it, as on YouTube, where Forage plays videos itself (the phone's own
-     * player): lists need no Play button. Elsewhere (mpv, the browser: another window) its page opens
-     * and Play there starts it.
+     * player, mpv inside a computer's window): lists need no Play button. Elsewhere (mpv's own
+     * window, the browser) its page opens and Play there starts it.
      */
-    val playsOnOpen: Boolean get() = platform.isMobile && player == Player.IN_APP && Player.IN_APP in platform.players
+    val playsOnOpen: Boolean get() = player == Player.IN_APP && Player.IN_APP in platform.players
 
     /** Started by opening them, not yet in the history: they go in once they've played a few seconds (see [notePosition]). */
     private val startedByOpening = HashSet<PlatformId>()
