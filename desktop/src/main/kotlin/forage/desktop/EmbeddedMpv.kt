@@ -1,5 +1,7 @@
 package forage.desktop
 
+import forage.desktop.ui.PAGE_CONTROLS
+
 import forage.core.source.Playback
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -100,12 +102,14 @@ class EmbeddedMpv(
             "--hwdec=auto-safe",
             // mpv's own controls over the video (Forage can't draw over it), shown on mouse movement.
             "--osc=yes",
-            // At a size Forage gives ([controlsScale]) rather than shrinking with the page's player
-            // area (too small there, seen on Pop!_OS), without window buttons (it's part of
-            // Forage's page) and without a title (Forage's page has it; for a stream it would be
-            // the stream's address).
+            // In the layout and at the size Forage gives ([controls]: on the page the box, in full
+            // screen the bar) rather than shrinking with the page's player area (too small there,
+            // seen on Pop!_OS), without window buttons (it's part of Forage's page) and without a
+            // title (Forage's page has it; for a stream it would be the stream's address).
             // Appended, so anyone's own mpv settings still count.
             "--script-opts-append=osc-vidscale=no",
+            "--script-opts-append=osc-layout=box",
+            "--script-opts-append=osc-scalewindowed=${scaleText(PAGE_CONTROLS)}",
             "--script-opts-append=osc-windowcontrols=no",
             "--script-opts-append=osc-title= ",
             "--input-default-bindings=yes",
@@ -167,10 +171,16 @@ class EmbeddedMpv(
     private val pipe get() = socket?.let(::asks) == true
 
     /**
-     * The size of mpv's controls: [scale] times their size in pixels (with `osc-vidscale=no`, a
-     * size of their own rather than the video area's). Taken while a video plays (seen with mpv 0.37).
+     * mpv's controls: their layout (`box`, `bottombar`) and size, [scale] times their size in
+     * pixels (with `osc-vidscale=no`, a size of their own rather than the video area's). Taken
+     * while a video plays (seen with mpv 0.37).
      */
-    fun controlsScale(scale: Double) = command("change-list", "script-opts", "append", "osc-scalewindowed=${"%.2f".format(java.util.Locale.ROOT, scale)}")
+    fun controls(layout: String, scale: Double) {
+        command("change-list", "script-opts", "append", "osc-layout=$layout")
+        command("change-list", "script-opts", "append", "osc-scalewindowed=${scaleText(scale)}")
+    }
+
+    private fun scaleText(scale: Double) = "%.2f".format(java.util.Locale.ROOT, scale)
 
     /** Sends one command, e.g. `cycle pause`, after those before it; nothing once mpv is gone. */
     fun command(vararg words: Any) {

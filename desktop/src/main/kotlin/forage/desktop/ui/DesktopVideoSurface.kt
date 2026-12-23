@@ -92,7 +92,10 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
         onShape: (Float) -> Unit,
         modifier: Modifier,
     ) {
-        SideEffect { callbacks = Callbacks(fullscreen, onFullscreen, onProblem, onEnded, onPosition, onShape) }
+        SideEffect {
+            callbacks = Callbacks(fullscreen, onFullscreen, onProblem, onEnded, onPosition, onShape)
+            fitControls()
+        }
         // Black where the video goes; the canvas in [Host] covers it.
         Box(
             modifier.background(Color.Black).onGloballyPositioned { c ->
@@ -141,7 +144,7 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
                 if (playing === playback) {
                     mpv = session
                     session.start()
-                    sentScale = null
+                    sentControls = null
                     fitControls()
                 }
             }
@@ -237,16 +240,16 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
 
     /** The player area's height in the window's pixels, for the controls' size. */
     private var areaHeight = 0f
-    private var sentScale: Double? = null
+    private var sentControls: Controls? = null
 
-    /** mpv's controls at the size for the area now ([controlsScale]), told to mpv when it changes. */
+    /** mpv's controls as they go for the page or full screen now ([controls]), told to mpv when that changes. */
     private fun fitControls() {
         val session = mpv ?: return
         if (areaHeight < 1f) return
-        val scale = controlsScale(areaHeight, awtScale)
-        if (scale == sentScale) return
-        sentScale = scale
-        session.controlsScale(scale)
+        val wanted = controls(callbacks?.fullscreen == true, areaHeight, awtScale)
+        if (wanted == sentControls) return
+        sentControls = wanted
+        session.controls(wanted.layout, wanted.scale)
     }
 
     private fun ui(block: () -> Unit) = SwingUtilities.invokeLater(block)
@@ -258,17 +261,25 @@ class DesktopVideoSurface(private val log: () -> java.io.File? = { null }) : Vid
     }
 }
 
-/** On the page: mpv's controls this much bigger than their size in pixels (1 was still small there). */
-internal const val PAGE_CONTROLS = 1.4
+/**
+ * On the page: mpv's box this much bigger than its size in pixels. Its bar fits all its buttons in
+ * 854 points, so it can't grow in the page's player (880 pixels wide at most on an unscaled
+ * screen); the box is 550 wide, and at this size covers little enough of the picture.
+ */
+internal const val PAGE_CONTROLS = 1.2
+
+/** mpv's controls: their layout (osc.lua's `layout`) and size. */
+internal data class Controls(val layout: String, val scale: Double)
 
 /**
- * The size of mpv's controls for a player area [heightPx] high (in pixels), on a screen scaled by
- * [screenScale]: at least [PAGE_CONTROLS] (times the screen's scale, so a sharper screen doesn't
- * shrink them); in a bigger area (full screen) growing with it as in mpv's own window (its
- * default: sized for a 720 pixel high video). In steps of 0.05, so a resize by a pixel doesn't
- * resize them.
+ * mpv's controls for the page or [fullscreen], in a player area [heightPx] high (in pixels), on a
+ * screen scaled by [screenScale]. On the page, the box at [PAGE_CONTROLS] (times the screen's
+ * scale, so a sharper screen doesn't shrink it); in full screen the bar along the bottom, growing
+ * with the screen as in mpv's own window (its default: sized for a 720 pixel high video). In
+ * steps of 0.05, so a resize by a pixel doesn't resize them.
  */
-internal fun controlsScale(heightPx: Float, screenScale: Float): Double {
-    val scale = maxOf(PAGE_CONTROLS * screenScale, heightPx / 720.0)
-    return kotlin.math.round(scale * 20) / 20
+internal fun controls(fullscreen: Boolean, heightPx: Float, screenScale: Float): Controls {
+    fun step(scale: Double) = kotlin.math.round(scale * 20) / 20
+    return if (fullscreen) Controls("bottombar", step(maxOf(screenScale.toDouble(), heightPx / 720.0)))
+    else Controls("box", step(PAGE_CONTROLS * screenScale))
 }
