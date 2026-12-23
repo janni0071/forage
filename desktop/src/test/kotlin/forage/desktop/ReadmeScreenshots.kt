@@ -22,7 +22,8 @@ import java.io.File
 /**
  * The README's screenshots, from a copy of a real library (its database, settings and cached
  * thumbnails; the copy is changed, never the library): window and phone sizes, light and dark.
- * Usage: gradle :desktop:readmeScreenshots -Pdata=DIR (writes docs/screenshots).
+ * Usage: gradle :desktop:readmeScreenshots -Pdata=DIR (writes docs/screenshots); the README's
+ * come from a library of public videos made by :desktop:demoLibrary, so nobody's own shows.
  */
 private class Phone : Platform by DesktopPlatform {
     override val isMobile = true
@@ -42,6 +43,8 @@ fun main(args: Array<String>) {
         val dir = kotlin.io.path.createTempDirectory("forage-readme").toFile()
         listOf("forage.db", "settings.properties").forEach { File(library, it).takeIf(File::isFile)?.copyTo(File(dir, it)) }
         File(library, "thumbnails").takeIf(File::isDirectory)?.copyRecursively(File(dir, "thumbnails"))
+        // The recommendation model, shared rather than copied: the topics (Home's Your taste) need it.
+        File(library, "models").takeIf(File::isDirectory)?.let { java.nio.file.Files.createSymbolicLink(File(dir, "models").toPath(), it.absoluteFile.toPath()) }
         val m = AppModel(dir, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Unconfined, DesktopStorage.plain(dir), Models(dir, platform), platform) {
             Sources(YouTubeSource())
         }
@@ -75,9 +78,14 @@ fun main(args: Array<String>) {
         val until = System.currentTimeMillis() + 180_000
         Thread.sleep(500)
         while ((m.job != null || m.background != null) && System.currentTimeMillis() < until) Thread.sleep(200)
+        // The topics, found once the model has loaded.
+        while (m.topics.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(500)
     }
 
     val wide = open(Window)
+    // mpv in a window of its own: the video's page then shows its picture and Play, where Forage's
+    // own player (the default on Linux) would start it, and the headless renderer can't play it.
+    wide.choosePlayer(Player.MPV)
     // The subscriptions' latest uploads, looked up as the app does.
     wide.refreshFeeds(force = true)
     waitIdle(wide)

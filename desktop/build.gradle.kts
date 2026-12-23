@@ -190,6 +190,14 @@ tasks.matching { it.name == "proguardReleaseJars" }.configureEach {
     }
 }
 
+// A library of public videos for the README's screenshots: gradle :desktop:demoLibrary -Pout=DIR
+tasks.register<JavaExec>("demoLibrary") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "forage.desktop.DemoLibraryKt"
+    jvmArgs("-Djava.awt.headless=true", "-Xmx3g")
+    args((project.findProperty("out") ?: layout.buildDirectory.dir("demo-library").get().asFile.path).toString())
+}
+
 // The README's screenshots, from a copy of a library: gradle :desktop:readmeScreenshots -Pdata=DIR
 tasks.register<JavaExec>("readmeScreenshots") {
     classpath = sourceSets.test.get().runtimeClasspath
