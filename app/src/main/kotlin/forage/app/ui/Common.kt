@@ -115,11 +115,40 @@ fun dayLabel(date: java.time.LocalDate, today: java.time.LocalDate = java.time.L
     }
 }
 
-fun formatAge(instant: Instant?, now: Instant = Instant.now()): String? {
-    val days = instant?.let { java.time.Duration.between(it, now).toDays() } ?: return null
+/**
+ * Today's date, as state: an age said relative to it ("today", "yesterday") is said again when the
+ * day changes, also on cards drawn before it did ([FollowTheDate] moves it on).
+ */
+object Today {
+    var date by androidx.compose.runtime.mutableStateOf(java.time.LocalDate.now())
+        internal set
+}
+
+/** Keeps [Today] up to date while the app shows: checked every minute (and so soon after waking). */
+@Composable
+fun FollowTheDate() {
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            val date = java.time.LocalDate.now()
+            if (date != Today.date) Today.date = date
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+}
+
+/**
+ * How long ago [instant] was, as people say it: in calendar days where [zone] is, so last night
+ * is "yesterday" this morning (counting 24 hours made it "today", Dec 2026).
+ */
+fun formatAge(instant: Instant?, now: Instant = Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    instant ?: return null
+    // Read so a card saying "today" is drawn again when the day changes.
+    Today.date
+    val days = java.time.temporal.ChronoUnit.DAYS.between(instant.atZone(zone).toLocalDate(), now.atZone(zone).toLocalDate())
     fun ago(n: Long, unit: String) = "$n $unit${if (n == 1L) "" else "s"} ago"
     return when {
         days < 1 -> "today"
+        days == 1L -> "yesterday"
         days < 7 -> ago(days, "day")
         days < 31 -> ago(days / 7, "week")
         days < 365 -> ago(days / 30, "month")
