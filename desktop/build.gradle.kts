@@ -52,6 +52,10 @@ compose.desktop {
         jvmArgs += listOf("-Xmx3g")
         // Lets Forage name its window after its menu entry, so the taskbar shows its icon and name (WindowClass.kt).
         jvmArgs += listOf("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // The native window mpv draws into, inside Forage's (NativeWindow.kt): AWT's peers
+        // (Windows' own on Windows; each package is built on the system it's for).
+        jvmArgs += listOf("--add-exports=java.desktop/sun.awt=ALL-UNNAMED")
+        if ("win" in System.getProperty("os.name").lowercase()) jvmArgs += listOf("--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED")
         // Java's foreign function interface (a preview in Java 21), for switching ONNX Runtime's
         // telemetry off before it loads (ProcessEnvironment.kt).
         jvmArgs += listOf("--enable-preview", "--enable-native-access=ALL-UNNAMED")
@@ -186,6 +190,14 @@ tasks.matching { it.name == "proguardReleaseJars" }.configureEach {
     }
 }
 
+// A library of public videos for the README's screenshots: gradle :desktop:demoLibrary -Pout=DIR
+tasks.register<JavaExec>("demoLibrary") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "forage.desktop.DemoLibraryKt"
+    jvmArgs("-Djava.awt.headless=true", "-Xmx3g")
+    args((project.findProperty("out") ?: layout.buildDirectory.dir("demo-library").get().asFile.path).toString())
+}
+
 // The README's screenshots, from a copy of a library: gradle :desktop:readmeScreenshots -Pdata=DIR
 tasks.register<JavaExec>("readmeScreenshots") {
     classpath = sourceSets.test.get().runtimeClasspath
@@ -201,18 +213,25 @@ tasks.register<JavaExec>("readmeScreenshots") {
 tasks.register("packageReleaseDebFile") {
     dependsOn("packageDeb")
     val other = if (edition == "full") "forage" else "forage-full"
-    val version = project.version.toString()
+    // A test build's package says so (-PdebVersionSuffix=test.42: 0.23.0+test.42), one step above
+    // the release it's built on: apt then takes it as an update rather than the same version again,
+    // and the next release is above every test build.
+    val version = project.version.toString() + (providers.gradleProperty("debVersionSuffix").orNull?.let { "+$it" } ?: "")
     val debDir = layout.buildDirectory.dir("compose/binaries/main/deb")
     val out = layout.buildDirectory.file("release/${debName}-${version}.deb")
     // Made again whenever packageDeb's package changes (without inputs, an existing file counted as up to date).
     inputs.dir(debDir)
+    inputs.property("version", version)
     outputs.file(out)
     doLast {
         val deb = debDir.get().asFile.listFiles { f -> f.name.startsWith("${debName}_") && f.name.endsWith(".deb") }.orEmpty().single()
         val work = temporaryDir.resolve("root").apply { deleteRecursively() }
         providers.exec { commandLine("dpkg-deb", "-R", deb.path, work.path) }.result.get()
         val control = work.resolve("DEBIAN/control")
-        control.writeText(control.readText().trimEnd() + "\nConflicts: $other\nReplaces: $other\n")
+        control.writeText(
+            control.readText().trimEnd().lines().joinToString("\n") { if (it.startsWith("Version:")) "Version: $version" else it } +
+                "\nConflicts: $other\nReplaces: $other\n",
+        )
         // The menu entry names the window it belongs to (the name WindowClass.kt gives it), so the
         // taskbar shows Forage's icon and name rather than Java's.
         val entry = work.resolve("opt/$debName/lib/$debName-Forage.desktop")
@@ -236,4 +255,20 @@ tasks.register("packageReleaseDebFile") {
         out.get().asFile.parentFile.mkdirs()
         providers.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", work.path, out.get().asFile.path) }.result.get()
     }
+}
+
+
+// Forage's own player on a computer, checked for real where there's a screen (the Windows workflow):
+// gradle :desktop:embedCheck -Pshot=FILE. mpv must be on the PATH.
+tasks.register<JavaExec>("embedCheck") {
+    mainClass = "forage.desktop.EmbedCheckKt"
+    classpath = sourceSets["test"].runtimeClasspath
+    jvmArgs(
+        "--add-exports=java.desktop/sun.awt=ALL-UNNAMED",
+        "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        "--add-opens=java.desktop/sun.awt.windows=ALL-UNNAMED",
+    )
+    args(providers.gradleProperty("shot").getOrElse("build/embed-check.png"))
+    // -Ppoll: ask mpv as Windows does, to check that way elsewhere.
+    if (providers.gradleProperty("poll").isPresent) systemProperty("forage.mpv.poll", "true")
 }

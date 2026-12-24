@@ -66,6 +66,16 @@ CREATE TABLE sync_row (
     PRIMARY KEY (tbl, row_key)
 );
 CREATE INDEX sync_row_seq ON sync_row(seq);
+
+-- Sync: when each field of a row last changed, for tables whose fields change on their own
+-- (SyncLog.Table.fieldwise): the latest of each field wins, not the whole row's latest.
+CREATE TABLE sync_col (
+    tbl TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    col TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (tbl, row_key, col)
+);
 CREATE INDEX sync_row_ts ON sync_row(ts);
 
 -- The devices this one syncs with: the key they share, where it was last found, and how far each
@@ -131,7 +141,8 @@ CREATE TABLE watch_later (
 CREATE TABLE profile (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    emoji TEXT               -- shown with its name, as a taste ("🎓 Learning")
 );
 
 CREATE TABLE profile_video (
@@ -429,3 +440,9 @@ DELETE FROM profile_video WHERE profile_id = ?;
 
 deleteProfile:
 DELETE FROM profile WHERE id = ?;
+
+renameProfile:
+UPDATE profile SET name = :name WHERE id = :id;
+
+setProfileEmoji:
+UPDATE profile SET emoji = :emoji WHERE id = :id;

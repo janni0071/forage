@@ -154,6 +154,8 @@ data class Playback(
     val audioTracks: List<AudioTrack> = emptyList(),
     /** Subtitles there are to switch on (the uploader's, then the platform's automatic ones); none shown unless chosen. */
     val subtitles: List<SubtitleTrack> = emptyList(),
+    /** The video's own page, for a player that can look it up itself where the streams fail (mpv, through yt-dlp). */
+    val watchUrl: String? = null,
 )
 
 /** One subtitle file: where it is, its name ("English (auto-generated)"), its language tag and its type (a MIME type). */

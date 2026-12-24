@@ -2,6 +2,20 @@
 
 package forage.app.ui
 
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.foundation.border
+
+import androidx.compose.material.icons.outlined.Info
+
+import androidx.compose.foundation.layout.widthIn
+
+import androidx.compose.material.icons.automirrored.outlined.Label
+
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+
+import androidx.compose.material.icons.outlined.Add
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -83,6 +97,7 @@ fun DiscoverScreen(model: AppModel) {
     val header: @Composable () -> Unit = {
         Column {
             Header(model)
+            TasteChips(model)
             if (model.picksQuick) QuickPicksNote(model)
             else if (model.topics.isNotEmpty()) TopicStrip(model)
         }
@@ -250,14 +265,52 @@ private fun ModelReadiness(model: AppModel) {
     }
 }
 
-/** The profile's topics as a row of chips; the full view with pin and mute is on the Topics screen. */
+/**
+ * Which taste Discover is for: Everything and each taste as chips (one tap switches, and Discover
+ * shows that taste's picks), and a new one.
+ */
 @Composable
-private fun TopicStrip(model: AppModel) {
+private fun TasteChips(model: AppModel) {
+    val c = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(end = scrollbarGap()).horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().padding(top = 10.dp, end = scrollbarGap()).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text("For", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+        for ((taste, _) in model.profileList) {
+            val current = taste.same(model.profile)
+            androidx.compose.material3.FilterChip(
+                selected = current,
+                onClick = { if (!current) model.switchProfile(taste) },
+                label = { Text(taste.label, maxLines = 1) },
+                shape = RoundedCornerShape(10.dp),
+            )
+        }
+        androidx.compose.material3.AssistChip(
+            onClick = { model.profileDialog = forage.app.ProfileDialog.NEW },
+            label = { Text("New taste", maxLines = 1) },
+            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            shape = RoundedCornerShape(10.dp),
+        )
+    }
+}
+
+/**
+ * The taste's topics as a row of chips after "Your taste", where they're seen, pinned, muted or
+ * made tastes of their own.
+ */
+@Composable
+private fun TopicStrip(model: AppModel) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, end = scrollbarGap()).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = { model.openLibrary(forage.app.LibraryView.TASTE) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text("Your taste", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
         for (topic in model.topics.filter { !it.isVaried }) {
             val c = MaterialTheme.colorScheme
             val (container, content, prefix) = when (topic.preference) {
@@ -364,30 +417,8 @@ private fun PickCardContent(model: AppModel, view: PickView) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp),
         )
-        // The reason, kept short on the card; the whole of it, and where the pick came from, on hover.
-        Tooltip(
-            tooltip = {
-                Surface(
-                    color = MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.width(420.dp),
-                ) {
-                    Text("Why: ${pick.reason}\nFound via ${pick.foundVia}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
-                }
-            },
-            delayMillis = 400,
-        ) {
-            Text(
-                shortReason(pick.reason),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
+        // Why it was picked, at a glance: its topic (a tap shows it in Your taste), and the rest behind "Why?".
+        WhyRow(model, pick)
         if (compact) {
             // On a phone: across the card's width, each a broad target for a thumb, taller to tap than it looks.
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -400,14 +431,126 @@ private fun PickCardContent(model: AppModel, view: PickView) {
 }
 
 /** The reason with its most telling part first: "similar to …" reads better on a small card than the topic. */
-private fun shortReason(reason: String): String {
-    val parts = reason.removePrefix("exploration: ").split("; ")
-    val similar = parts.firstOrNull { it.startsWith("similar to") }
-    val rest = parts.filter { it != similar && it != "recent upload" }
-    return listOfNotNull(similar, rest.firstOrNull(), "recent upload".takeIf { "recent upload" in parts })
-        .joinToString(" · ")
-        .replaceFirstChar { it.uppercase() }
+/** The topic a pick's reason names ("near your Programming Humor topic"), if it names one. */
+internal fun pickTopic(reason: String): String? = Regex("near your (.+?) topic").find(reason)?.groupValues?.get(1)
+
+/**
+ * Why a pick was picked, in one row of the same height on every card (so they line up): its topic
+ * as a chip to tap (to Your taste, at that topic), else "From your likes"; "New channel" and
+ * "New upload" where they apply; and "Why?" for the whole of it, line by line.
+ */
+@Composable
+private fun WhyRow(model: AppModel, pick: forage.core.profile.StoredPick) {
+    val c = MaterialTheme.colorScheme
+    val topic = pickTopic(pick.reason)
+    val newChannel = "new channel" in pick.reason
+    val recent = "recent upload" in pick.reason
+    var why by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(44.dp).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (topic != null) {
+                Row(
+                    Modifier.weight(1f, fill = false).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceContainerHigh)
+                        .clickable { model.openTopic(topic) }.pointerHoverIcon(PointerIcon.Hand)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Text(topic, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                }
+            } else if (!newChannel) {
+                Text("From your likes", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant, maxLines = 1)
+            }
+            if (newChannel) Tag("New channel")
+            if (recent) Tag("New upload")
+        }
+        Box {
+            androidx.compose.material3.IconButton(onClick = { why = true }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.Info, contentDescription = "Why this video?", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            androidx.compose.material3.DropdownMenu(expanded = why, onDismissRequest = { why = false }, modifier = Modifier.widthIn(max = 340.dp)) {
+                Text(
+                    "Why this video",
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                )
+                for (line in explainPick(pick.reason, pick.foundVia)) {
+                    Text(
+                        line, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                if (topic != null) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { why = false; model.openTopic(topic) },
+                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                    ) { Text("See $topic in your taste") }
+                }
+            }
+        }
+    }
 }
+
+/** A small label for what a pick is (a new channel, a new upload). */
+@Composable
+private fun Tag(text: String) {
+    val c = MaterialTheme.colorScheme
+    Text(
+        text, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, c.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+/**
+ * A pick's reason as lines to read ("Like “Hand-cut dovetails”, which you liked"), from the ranker's
+ * ("similar to 3 videos in your profile, e.g. "Hand-cut dovetails"; near your … topic") and where
+ * it was found.
+ */
+internal fun explainPick(reason: String, foundVia: String): List<String> = buildList {
+    val parts = reason.removePrefix("exploration: ").split("; ")
+    if (reason.startsWith("exploration")) add("A looser match, to try something a little different.")
+    for (part in parts) {
+        val text = part.trim()
+        when {
+            text.startsWith("similar to ") -> {
+                val title = Regex("\"(.+)\"").find(text)?.groupValues?.get(1)
+                val many = Regex("similar to (\\d+) videos").find(text)?.groupValues?.get(1)?.toIntOrNull()
+                add(
+                    when {
+                        title != null && many != null -> "Like “$title” and ${many - 1} more you liked."
+                        title != null -> "Like “$title”, which you liked."
+                        else -> "Like videos you liked."
+                    },
+                )
+            }
+            text.startsWith("new channel") -> {
+                add("From a channel you don't follow or watch yet.")
+                Regex("near your (.+?) topic").find(text)?.groupValues?.get(1)?.let { add("In your topic “$it”.") }
+            }
+            text.startsWith("near your ") -> Regex("near your (.+?) topic").find(text)?.groupValues?.get(1)?.let { add("In your topic “$it”.") }
+            text == "recent upload" -> add("Uploaded lately, and you often watch this kind of video soon after it's out.")
+            text.startsWith("a looser match") -> Regex("near your (.+?) topic").find(text)?.groupValues?.get(1)?.let { add("Near your topic “$it”.") }
+            text == "loosely related to your profile" -> add("Loosely related to what you like.")
+            text.isNotBlank() -> add(text.replaceFirstChar { it.uppercase() } + ".")
+        }
+    }
+    // Where it came from, as the discovery says it ("related to "X"", "search "x"", "shares "a", "b"",
+    // two joined by "; "), or quick picks.
+    fun quoted(text: String) = text.replace(Regex("\"([^\"]*)\""), "“$1”")
+    for (via in foundVia.split("; ").map { it.trim() }.filter { it.isNotEmpty() }) {
+        add(
+            when {
+                via == forage.core.recommend.QuickPicks.FOUND_VIA -> "A quick pick, from your history, the channels you follow and what's related to your likes."
+                via.startsWith("related to ") -> "YouTube shows it next to ${quoted(via.removePrefix("related to "))}."
+                via.startsWith("search ") -> "Found by searching ${quoted(via.removePrefix("search "))}."
+                via.startsWith("shares ") -> "Shares the tags ${quoted(via.removePrefix("shares "))} with videos you liked."
+                else -> "Found via $via."
+            },
+        )
+    }
+}
+
 
 @Composable
 internal fun Badge(

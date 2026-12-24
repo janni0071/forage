@@ -78,12 +78,18 @@ class ListActionsTest {
     }
 
     @Test
-    fun `on a computer opening a video only opens its page`() {
+    fun `on a computer opening a video opens its page, and plays it there with In Forage`() {
         val m = model()
         val id = PlatformId.youtube("cccccccccc1")
+        // mpv in its own window (or the browser): the page, and Play there.
+        m.choosePlayer(Player.MPV)
         assertFalse(m.playsOnOpen)
         m.showVideo(id, "A video")
         assertFalse(m.videoPage!!.playing)
+        m.closeAllVideos()
+        // Forage's own player (mpv inside its window): it starts, as on a phone.
+        m.choosePlayer(Player.IN_APP)
+        assertTrue(m.playsOnOpen)
     }
 
     @Test

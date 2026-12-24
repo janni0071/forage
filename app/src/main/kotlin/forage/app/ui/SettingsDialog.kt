@@ -236,7 +236,7 @@ private fun PlaybackPage(model: AppModel) {
     Column {
         if (model.platform.players.isNotEmpty()) {
             Intro(
-                if (Player.IN_APP in model.platform.players) "Play videos here, on their page, or hand them to another app (LibreTube, NewPipe, a browser)."
+                if (model.platform.isMobile && Player.IN_APP in model.platform.players) "Play videos here, on their page, or hand them to another app (LibreTube, NewPipe, a browser)."
                 else "Where videos open. Forage only finds and organizes them.",
             )
             // Checking for players starts small processes: once per opening, and after installing.
@@ -279,7 +279,7 @@ private fun PlaybackPage(model: AppModel) {
         if (!model.platform.isMobile) BrowserButtonCard()
         // The vault's videos play in the site's embedded player here: its ads can be kept out.
         // The site's embedded player is the one with ads (YouTube plays without them here).
-        if (model.isPrivate && model.vaultSite != null && Player.IN_APP in model.platform.players) {
+        if (model.isPrivate && model.vaultSite != null && model.platform.isMobile && Player.IN_APP in model.platform.players) {
             Section("Ads", null)
             SwitchRow(
                 title = "Block ads in the player",
@@ -593,6 +593,8 @@ internal fun PlayerCard(
     recommended: Boolean = false,
     /** Missing parts Forage can install: a click sets it up instead of choosing it. */
     canSetUp: Boolean = false,
+    /** Not yet tried widely here: labelled so. */
+    experimental: Boolean = false,
     onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -651,8 +653,16 @@ internal fun PlayerCard(
             Text(
                 "Recommended",
                 maxLines = 1, softWrap = false,
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Accent.onAccent,
-                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(Accent.pastelPink).padding(horizontal = 8.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Accent.onAccent,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(Accent.pastelPink).padding(horizontal = 6.dp, vertical = 3.dp),
+            )
+        } else if (experimental) {
+            Text(
+                "Experimental",
+                maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = c.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, c.outline, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
             )
         }
     }

@@ -1,0 +1,9 @@
+-- Version 24: sync keeps, for tables whose fields change on their own (a subscription's bell, and
+-- when its uploads were last seen), when each field last changed, so the latest of each wins.
+CREATE TABLE IF NOT EXISTS sync_col (
+    tbl TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    col TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (tbl, row_key, col)
+);

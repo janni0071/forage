@@ -277,7 +277,7 @@ class DesktopModelTest {
         model.selectVisible()
         model.markSelected(VideoState.LIKED)
         assertEquals("Default", model.profile.name)
-        assertTrue("already" in model.createProfile("Default")!!)
+        assertTrue("Everything" in model.createProfile("Default")!!)
         assertTrue(model.createProfile("  ")!!.isNotEmpty())
 
         assertEquals(null, model.createProfile("Evening"))
@@ -822,6 +822,8 @@ class DesktopModelTest {
         val opened = ArrayList<PlatformId>()
         val phone = object : Platform by DesktopPlatform {
             override val players = listOf(Player.IN_APP, Player.OTHER_APP)
+            // A phone's own player needs nothing installed (on a computer it needs mpv).
+            override fun playerProblem(player: Player): String? = null
             override fun openVideo(id: PlatformId, url: String, player: Player, log: java.io.File?, report: (String) -> Unit, watching: Watching?) {
                 opened += id
             }

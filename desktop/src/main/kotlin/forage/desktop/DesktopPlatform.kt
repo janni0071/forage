@@ -45,9 +45,21 @@ object DesktopPlatform : Platform {
 
     override fun loadLanguageDetector(): LanguageDetector = LinguaDetector()
 
-    override val players = listOf(Player.FREETUBE, Player.MPV, Player.BROWSER)
+    /**
+     * In Forage (mpv inside Forage's window), FreeTube, mpv in a window of its own, the browser; the
+     * first that works is the one chosen until the user picks. On Windows Forage's own comes after
+     * mpv, as it's experimental there (checked in CI, not yet by people).
+     */
+    override val players = if (Programs.windows) listOf(Player.FREETUBE, Player.MPV, Player.IN_APP, Player.BROWSER)
+    else listOf(Player.IN_APP, Player.FREETUBE, Player.MPV, Player.BROWSER)
 
-    override fun playerProblem(player: Player): String? = Players.problem(player)
+    /** Forage's own on Linux (tried there by people); mpv in its own window on Windows. */
+    override val recommendedPlayer: Player get() = if (Programs.windows) Player.MPV else Player.IN_APP
+
+    override val experimentalPlayers: Set<Player> get() = if (Programs.windows) setOf(Player.IN_APP) else emptySet()
+
+    /** Forage's own player is mpv inside its window: it needs what mpv needs. */
+    override fun playerProblem(player: Player): String? = Players.problem(if (player == Player.IN_APP) Player.MPV else player)
 
     override fun playerParts(): List<forage.app.PlayerPart> = MpvSetup.parts()
 

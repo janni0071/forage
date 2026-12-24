@@ -536,7 +536,13 @@ class SyncController(
         // round ran: counting that as sent too left it waiting for the next round a minute later.
         if (trouble == null) {
             val before = sentUpTo
-            withContext(io) { if (!log.changedHereAfter(before)) sentUpTo = maxOf(before, log.counter) }
+            // How far the log goes is read first, and only up to there is looked at: a change made
+            // here between the look and reading it would otherwise count as sent, unsent (seen
+            // in CI: a change on the phone right as one arrived waited for the next round).
+            withContext(io) {
+                val upTo = log.counter
+                if (!log.changedHereAfter(before, upTo)) sentUpTo = maxOf(before, upTo)
+            }
         }
         if (arrived > 0) refresh()
         trouble == null

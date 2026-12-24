@@ -57,6 +57,11 @@ fun dataDir(args: Array<String>): File {
 fun main(args: Array<String>) {
     // ONNX Runtime (the recommendation model) reports to Microsoft unless this is set before it loads.
     ProcessEnvironment.set(forage.embedding.onnx.ORT_DISABLE_TELEMETRY, "1")
+    // Started by the timer to look for new uploads with Forage closed: that, without a window, and done.
+    if (BackgroundCheck.ARG in args) {
+        runCatching { BackgroundCheck.run(dataDir(args)) }
+        kotlin.system.exitProcess(0)
+    }
     // Before any window: the taskbar knows the window by this name.
     nameWindowClass()
     val dir = dataDir(args)
@@ -114,6 +119,8 @@ fun main(args: Array<String>) {
         // While the private vault is unlocked, it replaces the normal one on screen.
         val active = model.privateModel ?: model
         val windowState = rememberWindowState(size = startSize(startScale))
+        // Forage's own player: mpv inside this window (the vault's never writes a log: nothing of its videos on disk).
+        val surface = remember { forage.desktop.ui.DesktopVideoSurface { if (model.privateModel != null) null else File(dir, "logs/player.log") } }
         val close = {
             runBlocking { model.privateModel?.shutdown() }
             model.close()
@@ -126,6 +133,8 @@ fun main(args: Array<String>) {
             state = windowState,
             undecorated = ownFrame,
             onKeyEvent = { event ->
+                // The video playing in the window, where nothing else took the key (a text field).
+                if (surface.key(event)) return@Window true
                 // Ctrl + Plus / Minus / 0, as in browsers.
                 if (event.type != KeyEventType.KeyDown || !(event.isCtrlPressed || event.isMetaPressed)) return@Window false
                 when (event.key) {
@@ -175,21 +184,44 @@ fun main(args: Array<String>) {
                 Theme.SYSTEM -> linuxDark ?: systemDark
             }
             val base = LocalDensity.current
+            surface.awtScale = base.density
+            // mpv's picture would cover a dialog: it steps aside while one is open.
+            surface.covered = active.dialogOpen
+            // A dialog closed: nothing keeps the keys (the button that opened it would take Space
+            // again, opening it anew), so they go to the video playing in the window.
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            LaunchedEffect(active.dialogOpen) { if (!active.dialogOpen) focus.clearFocus(force = true) }
+            // The video filling the screen: the window too, back to how it was after.
+            val placementBefore = remember { arrayOfNulls<androidx.compose.ui.window.WindowPlacement>(1) }
+            LaunchedEffect(active.playerFullscreen) {
+                if (active.playerFullscreen) {
+                    if (windowState.placement != androidx.compose.ui.window.WindowPlacement.Fullscreen) placementBefore[0] = windowState.placement
+                    windowState.placement = androidx.compose.ui.window.WindowPlacement.Fullscreen
+                } else placementBefore[0]?.let {
+                    windowState.placement = it
+                    placementBefore[0] = null
+                }
+            }
             CompositionLocalProvider(
                 LocalDensity provides Density(base.density * active.effectiveUiScale, base.fontScale),
                 LocalExtras provides DesktopExtras,
+                forage.app.ui.LocalVideoSurface provides surface,
             ) {
             ForageTheme(dark = dark, vault = active.vaultLook) {
                 val chrome = frame?.let { f ->
                     WindowChrome(titleBar = { TitleBar(f) }, dragArea = Modifier.moveWindow(f), overlay = { ResizeEdges(f) }, outlined = !f.maximized)
                 }
-                App(active, chrome = chrome, onImport = {
-                    val chooser = JFileChooser().apply {
-                        fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
-                        dialogTitle = "Choose an export: Google Takeout (zip or folder), NewPipe (zip), FreeTube (.db) or LibreTube (.json)"
-                    }
-                    if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) model.importFile(chooser.selectedFile)
-                })
+                androidx.compose.foundation.layout.Box {
+                    App(active, chrome = chrome, onImport = {
+                        val chooser = JFileChooser().apply {
+                            fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
+                            dialogTitle = "Choose an export: Google Takeout (zip or folder), NewPipe (zip), FreeTube (.db) or LibreTube (.json)"
+                        }
+                        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) model.importFile(chooser.selectedFile)
+                    })
+                    // Over everything, where a video plays in the window: mpv's picture.
+                    surface.Host()
+                }
             }
             }
         }

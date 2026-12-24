@@ -202,4 +202,43 @@ class SyncLogTest {
         sync(phone, laptop)
         assertEquals(listOf(x), laptop.library.watchLater())
     }
+
+    @Test
+    fun `a bell switched off on one device stays off when the other saw its subscriptions later`() {
+        val (phone, desktop) = pair()
+        val wren = PlatformId.youtube("UCwren")
+        phone.library.follow(wren, "Workshop Wren")
+        phone.library.setBell(wren, true)
+        sync(phone, desktop)
+        assertEquals(listOf(true), desktop.library.following().map { it.bell })
+
+        // Off on the phone; then, later, the desktop's subscriptions are looked at (their uploads seen).
+        later()
+        phone.library.setBell(wren, false)
+        later()
+        desktop.db.libraryQueries.markSubscriptionChecked(0, null, null, wren.toString())
+        desktop.library.markUploadsSeen()
+        sync(phone, desktop)
+
+        // Each field the latest of its own: the bell from the phone, what was seen from the desktop.
+        assertEquals(listOf(false), phone.library.following().map { it.bell })
+        assertEquals(listOf(false), desktop.library.following().map { it.bell })
+        assertEquals(desktop.library.following().single().seenAt, phone.library.following().single().seenAt)
+    }
+
+    @Test
+    fun `a change made here after the point looked up to isn't taken for one that arrived`() {
+        val (a, b) = pair()
+        val start = a.log.counter
+        b.library.saveForLater(x)
+        sync(a, b)
+        // How far the log went when the round ended: only arrivals so far.
+        val upTo = a.log.counter
+        // Then, before it's counted as sent, a change here.
+        a.library.saveForLater(y)
+        assertEquals(false, a.log.changedHereAfter(start, upTo))
+        // It's after upTo, so it still counts as unsent.
+        assertTrue(a.log.counter > upTo)
+        assertEquals(true, a.log.changedHereAfter(upTo))
+    }
 }

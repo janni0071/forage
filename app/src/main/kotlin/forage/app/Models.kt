@@ -19,6 +19,9 @@ class Models(private val dataDir: File, private val platform: Platform) : AutoCl
 
     val downloaded get() = platform.embedderDownloaded(dataDir)
 
+    /** The embedding model is loaded: what it's used for needs no wait. */
+    val embedderReady: Boolean get() = synchronized(lock) { embedder != null }
+
     /** The embedding model, loaded (and downloaded on first use) when first needed. */
     fun embedder(update: (String) -> Unit = {}): Embedder = synchronized(lock) {
         embedder ?: platform.loadEmbedder(dataDir, update).also { embedder = it }

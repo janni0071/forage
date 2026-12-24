@@ -18,7 +18,23 @@ enum class VideoState(val stored: String) {
     }
 }
 
-data class ProfileRef(val id: Long, val name: String)
+/**
+ * A profile: a taste, with its own likes, "not interested", topics and picks (the library is
+ * shared). [DEFAULT][ProfileStore.DEFAULT] is "Everything", which holds every like.
+ */
+data class ProfileRef(val id: Long, val name: String, val emoji: String? = null) {
+    /** Everything: the first profile, holding every like of every taste. */
+    val isEverything: Boolean get() = name == ProfileStore.DEFAULT
+
+    /** How it's called on screen: "Everything" for the first one, else its name. */
+    val shownName: String get() = if (isEverything) ProfileStore.EVERYTHING else name
+
+    /** Its emoji and name, as chips and menus show it. */
+    val label: String get() = listOfNotNull(emoji?.takeIf { it.isNotBlank() }, shownName).joinToString(" ")
+
+    /** The same profile, however its name or emoji changed. */
+    fun same(other: ProfileRef?): Boolean = other != null && other.id == id
+}
 
 data class ProfileEntry(
     val video: PlatformId,
@@ -50,15 +66,38 @@ class ProfileStore(private val db: ForageDatabase, private val clock: () -> Inst
 
     /** The profile called [name], created on first use. */
     fun profile(name: String = DEFAULT): ProfileRef {
-        queries.selectProfileByName(name).executeAsOneOrNull()?.let { return ProfileRef(it.id, it.name) }
+        queries.selectProfileByName(name).executeAsOneOrNull()?.let { return ProfileRef(it.id, it.name, it.emoji) }
         queries.insertProfile(name, clock().epochSecond)
-        return queries.selectProfileByName(name).executeAsOne().let { ProfileRef(it.id, it.name) }
+        return queries.selectProfileByName(name).executeAsOne().let { ProfileRef(it.id, it.name, it.emoji) }
     }
 
-    fun profiles(): List<ProfileRef> = queries.selectProfiles().executeAsList().map { ProfileRef(it.id, it.name) }
+    fun profiles(): List<ProfileRef> = queries.selectProfiles().executeAsList().map { ProfileRef(it.id, it.name, it.emoji) }
 
     /** The profile called [name] if it exists; never creates one. */
-    fun find(name: String): ProfileRef? = queries.selectProfileByName(name).executeAsOneOrNull()?.let { ProfileRef(it.id, it.name) }
+    fun find(name: String): ProfileRef? = queries.selectProfileByName(name).executeAsOneOrNull()?.let { ProfileRef(it.id, it.name, it.emoji) }
+
+    /** Renames a taste (not Everything, which other devices know by its name); its likes go along. */
+    fun rename(profile: ProfileRef, name: String): ProfileRef {
+        require(!profile.isEverything) { "Everything keeps its name" }
+        queries.renameProfile(name, profile.id)
+        return profile.copy(name = name)
+    }
+
+    fun setEmoji(profile: ProfileRef, emoji: String?): ProfileRef {
+        val clean = emoji?.trim()?.takeIf { it.isNotEmpty() }
+        queries.setProfileEmoji(clean, profile.id)
+        return profile.copy(emoji = clean)
+    }
+
+    /**
+     * A new taste called [name] holding [likes] (a topic's videos, say): they stay liked in
+     * Everything too. Returns the taste.
+     */
+    fun createWith(name: String, emoji: String?, likes: Collection<PlatformId>): ProfileRef {
+        val created = setEmoji(profile(name), emoji)
+        mark(created, likes, VideoState.LIKED)
+        return created
+    }
 
     /**
      * Deletes a profile with its decisions, picks and topic preferences. The vault's library,
@@ -73,13 +112,18 @@ class ProfileStore(private val db: ForageDatabase, private val clock: () -> Inst
         }
     }
 
-    /** Sets the state of [videos] in [profile]; null clears the decision. */
+    /**
+     * Sets the state of [videos] in [profile]; null clears the decision. A like in a taste is a like
+     * in Everything too, which holds every like (taking a like back in a taste leaves Everything's).
+     */
     fun mark(profile: ProfileRef, videos: Collection<PlatformId>, state: VideoState?, weight: Float = 1f, source: String = MANUAL) {
         val now = clock().epochSecond
+        val everything = if (state == VideoState.LIKED && !profile.isEverything) find(DEFAULT) else null
         queries.transaction {
             for (video in videos) {
                 if (state == null) queries.deleteProfileVideo(profile.id, video.toString())
                 else queries.upsertProfileVideo(profile.id, video.toString(), state.stored, weight.toDouble(), source, now)
+                if (everything != null) queries.upsertProfileVideo(everything.id, video.toString(), state!!.stored, weight.toDouble(), source, now)
             }
         }
     }
@@ -126,6 +170,9 @@ class ProfileStore(private val db: ForageDatabase, private val clock: () -> Inst
 
     companion object {
         const val DEFAULT = "Default"
+
+        /** What [DEFAULT] is called on screen: it holds every like of every taste. */
+        const val EVERYTHING = "Everything"
         const val MANUAL = "manual"
         const val DISCOVER = "discover"
     }

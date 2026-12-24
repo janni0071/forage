@@ -53,7 +53,7 @@ object MpvSetup {
         val flatpakOnly = mpv == null && Players.flatpakHas(Players.MPV_FLATPAK)
         val parts = ArrayList<PlayerPart>()
         parts += PlayerPart(
-            "mpv", "mpv", "Plays the videos, in a window of its own.",
+            "mpv", "mpv", "Plays the videos: in Forage's window, or in a window of its own.",
             ready = mpv != null || flatpakOnly,
             detail = when {
                 mpv != null -> mpv

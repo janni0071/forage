@@ -1,0 +1,11 @@
+-- Version 23: a taste's emoji (profiles shown as tastes: "Learning", "Cooking"), synced with it.
+ALTER TABLE profile ADD COLUMN emoji TEXT;
+
+-- Everything (the profile called Default) holds every like: likes made in other tastes before now
+-- join it, without overriding a decision it already has.
+INSERT OR IGNORE INTO profile_video (profile_id, video_id, state, weight, source, changed_at)
+SELECT (SELECT id FROM profile WHERE name = 'Default'), v.video_id, v.state, v.weight, v.source, v.changed_at
+FROM profile_video v
+WHERE v.state = 'liked'
+  AND EXISTS (SELECT 1 FROM profile WHERE name = 'Default')
+  AND v.profile_id != (SELECT id FROM profile WHERE name = 'Default');

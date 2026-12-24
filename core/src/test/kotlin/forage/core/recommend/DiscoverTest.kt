@@ -58,14 +58,16 @@ class DiscoverTest {
     }
 
     @Test
-    fun `profiles in one vault get separate recommendations`() {
+    fun `tastes in one vault get separate recommendations`() {
         cache.put(details("a", related = listOf("rel1")))
         cache.put(details("b", related = listOf("rel3")))
+        // Two tastes (Everything holds both's likes).
+        val morning = profiles.profile("Morning")
         val other = profiles.profile("Evening")
-        profiles.mark(main, listOf(id("a")), VideoState.LIKED)
+        profiles.mark(morning, listOf(id("a")), VideoState.LIKED)
         profiles.mark(other, listOf(id("b")), VideoState.LIKED)
-        assertEquals(listOf("rel1"), discover.run(main).picks.map { it.candidate.id.id })
+        assertEquals(listOf("rel1"), discover.run(morning).picks.map { it.candidate.id.id })
         assertEquals(listOf("rel3"), discover.run(other).picks.map { it.candidate.id.id })
-        assertEquals(listOf(id("rel1")), profiles.picks(main).map { it.video })
+        assertEquals(listOf(id("rel1")), profiles.picks(morning).map { it.video })
     }
 }

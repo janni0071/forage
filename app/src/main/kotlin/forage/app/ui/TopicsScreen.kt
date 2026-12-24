@@ -1,5 +1,7 @@
 package forage.app.ui
 
+import androidx.compose.material.icons.outlined.AddCircleOutline
+
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -66,7 +68,11 @@ fun TopicsScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().padding(screenPadding())) {
         val head: @Composable () -> Unit = { Column {
             BackLink("Library", model::back)
-            ScreenHeader("Your taste", "What your likes are about. Pin a topic to get picks from it in every batch; mute one to get none.") {
+            ScreenHeader(
+                if (model.profile.isEverything) "Your taste" else "Your taste: ${model.profile.label}",
+                "What your likes are about. Pin a topic to get picks from it in every batch, mute one to get none, " +
+                    "or make it a taste of its own, with its own Discover.",
+            ) {
                 AccentButton(
                     if (model.topics.isEmpty()) "Show topics" else if (model.topicsCurrent) "Refresh" else "Refresh (likes changed)",
                     Icons.Outlined.Refresh, enabled = model.job == null, onClick = model::loadTopics,
@@ -84,6 +90,15 @@ fun TopicsScreen(model: AppModel) {
         }
         Box(Modifier.weight(1f)) {
             val listState = rememberLazyListState()
+            // Opened at a topic (from a pick's reason, or Home): there, once the topics are in.
+            LaunchedEffect(model.focusTopic, model.topics) {
+                val wanted = model.focusTopic ?: return@LaunchedEffect
+                val index = model.topics.indexOfFirst { it.label.equals(wanted, ignoreCase = true) }
+                if (index >= 0) {
+                    listState.animateScrollToItem(index + if (scrolls) 1 else 0)
+                    model.focusTopic = null
+                }
+            }
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 14.dp, bottom = 96.dp)) {
                 if (scrolls) item { head() }
                 items(model.topics, key = { it.index }) { TopicCard(model, it) }
@@ -168,13 +183,21 @@ private fun TopicCard(model: AppModel, topic: Cluster) {
                 repeat((6 - topic.videos.size).coerceAtLeast(0)) { Box(Modifier.weight(1f)) }
             }
             if (!topic.isVaried) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Whole buttons onto the next line where they don't fit (a phone), never squeezed letter by letter.
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     PreferenceButton(Icons.Outlined.PushPin, "Pin", "Pinned", topic.preference == TopicPreference.PINNED) {
                         model.setTopicPreference(topic, if (topic.preference == TopicPreference.PINNED) null else TopicPreference.PINNED)
                     }
                     PreferenceButton(Icons.Outlined.VisibilityOff, "Mute", "Muted", muted) {
                         model.setTopicPreference(topic, if (muted) null else TopicPreference.MUTED)
                     }
+                    // Its likes as a taste of their own, for a Discover of just this.
+                    val made = model.profileList.any { (t, _) -> t.name.equals(topic.label, ignoreCase = true) }
+                    if (!made) PreferenceButton(Icons.Outlined.AddCircleOutline, "Make it a taste", "Made a taste", false) { model.makeTasteFrom(topic) }
                 }
             }
         }

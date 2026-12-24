@@ -191,7 +191,8 @@ class Ranker(private val config: RankingConfig = RankingConfig()) {
         val near = cluster?.takeUnless { it.isVaried }?.let { "near your ${it.label} topic" }
         return when {
             newChannel -> listOfNotNull(listOfNotNull("new channel", near).joinToString(" "), similar).joinToString("; ")
-            similar != null -> similar
+            // The topic too, where it has one: the screens link it to where the topics are.
+            similar != null -> listOfNotNull(similar, near).joinToString("; ")
             else -> near ?: "loosely related to your profile"
         }
     }

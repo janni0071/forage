@@ -66,7 +66,7 @@ enum class Screen { HOME, DISCOVER, SUBSCRIPTIONS, LIBRARY }
 /** Where in the library tab: its overview, or one of the lists it leads to. */
 enum class LibraryView { HUB, LIST, PLAYLISTS, PLAYLIST, LATER, TASTE }
 
-enum class ProfileDialog { NEW, DELETE, PRIVATE }
+enum class ProfileDialog { NEW, EDIT, DELETE, PRIVATE }
 
 /** The lists the library shows: the profile's likes, the history, each playlist, and what was turned down. */
 sealed interface LibrarySource {
@@ -378,9 +378,11 @@ class AppModel(
             }
             playerProblems = problems
             playerParts = parts
-            if (playerSetupProblem == null && parts.all { it.ready } && problems[Player.MPV] == null) {
-                if (player == Player.BROWSER || settings.player == null || problems[player] != null) choosePlayer(Player.MPV)
-                message = "mpv is ready: no ads, and Forage remembers where you stopped"
+            val best = platform.recommendedPlayer
+            if (playerSetupProblem == null && parts.all { it.ready } && problems[best] == null) {
+                if (player == Player.BROWSER || settings.player == null || problems[player] != null) choosePlayer(best)
+                message = if (player == Player.IN_APP) "mpv is ready: videos play right here, without ads, and Forage remembers where you stopped"
+                else "mpv is ready: no ads, and Forage remembers where you stopped"
             }
         }
     }
@@ -633,6 +635,8 @@ class AppModel(
         launchQuiet {
             inBackground("Loading the recommendation models") {
                 embedder()
+                // Home's card shows the taste's topics, without anyone asking for them.
+                topicsQuietly()
                 // One detection loads the language models, which is the slow part.
                 detector()?.scores("warming up the language models")
             }
@@ -660,6 +664,7 @@ class AppModel(
         }
         screen = to
         if (to == Screen.HOME || to == Screen.SUBSCRIPTIONS) refreshFeeds()
+        if (to == Screen.HOME) topicsQuietly()
     }
 
     // Subscriptions (SPEC, Direction: order of work, step 5)
@@ -1259,10 +1264,10 @@ class AppModel(
 
     /**
      * Opening a video starts it, as on YouTube, where Forage plays videos itself (the phone's own
-     * player): lists need no Play button. Elsewhere (mpv, the browser: another window) its page opens
-     * and Play there starts it.
+     * player, mpv inside a computer's window): lists need no Play button. Elsewhere (mpv's own
+     * window, the browser) its page opens and Play there starts it.
      */
-    val playsOnOpen: Boolean get() = platform.isMobile && player == Player.IN_APP && Player.IN_APP in platform.players
+    val playsOnOpen: Boolean get() = player == Player.IN_APP && Player.IN_APP in platform.players
 
     /** Started by opening them, not yet in the history: they go in once they've played a few seconds (see [notePosition]). */
     private val startedByOpening = HashSet<PlatformId>()
@@ -1975,6 +1980,14 @@ class AppModel(
      */
     var playerFailure by mutableStateOf<String?>(null)
 
+    /**
+     * Whether one of Forage's dialogs (or the profile menu) is open: a video playing in a computer's
+     * window steps aside meanwhile, since its picture would cover the dialog.
+     */
+    val dialogOpen: Boolean
+        get() = settingsOpen || restoreOffer != null || profileMenuOpen || profileDialog != null ||
+            libraryDialog != null || addDialogOpen || playerFailure != null
+
     /** Small tasks running without a progress bar, e.g. fetching details after feedback. */
     var background by mutableStateOf<String?>(null)
         private set
@@ -2272,7 +2285,7 @@ class AppModel(
 
     fun switchProfile(to: ProfileRef) {
         profileMenuOpen = false
-        if (to == profile) return
+        if (to.same(profile)) return
         profile = to
         settings.lastProfile = to.name
         // Everything shown belongs to the old profile until reloaded.
@@ -2286,27 +2299,106 @@ class AppModel(
             loadPicks()
             loadProfiles()
             refreshPages()
+            topicsQuietly()
         }
-        message = "Switched to \"${to.name}\""
+        message = "Switched to ${to.label}"
     }
 
-    /** Creates a profile and switches to it. Returns why it couldn't, or null. */
-    fun createProfile(name: String): String? {
+    /** Why [name] can't be a taste's name (besides [except]'s own), or null. */
+    private fun tasteNameProblem(name: String, except: ProfileRef? = null): String? = when {
+        name.isEmpty() -> "Give the taste a name"
+        name.length > 40 -> "Keep it under 40 characters"
+        name.equals(ProfileStore.EVERYTHING, ignoreCase = true) || name == ProfileStore.DEFAULT -> "That name is Everything's"
+        profiles.find(name)?.takeIf { !it.same(except) } != null -> "There's already a taste called \"$name\""
+        else -> null
+    }
+
+    /** Videos to like in the next taste made (from "New taste…" under a held Like). */
+    private var likesForNewTaste: List<PlatformId> = emptyList()
+
+    /** Whether New taste will start with videos (a held Like's). */
+    val newTasteHasLikes: Boolean get() = likesForNewTaste.isNotEmpty()
+
+    /** New taste closed without making one: its videos are forgotten. */
+    fun cancelNewTaste() {
+        likesForNewTaste = emptyList()
+        profileDialog = null
+    }
+
+    /** Opens New taste for a taste starting with [ids]. */
+    fun newTasteWith(ids: List<PlatformId>) {
+        likesForNewTaste = ids
+        profileDialog = ProfileDialog.NEW
+    }
+
+    /** Creates a taste (with any videos [newTasteWith] gave it) and switches to it. Returns why it couldn't, or null. */
+    fun createProfile(name: String, emoji: String? = null): String? {
         val clean = name.trim()
-        if (clean.isEmpty()) return "Give the profile a name"
-        if (clean.length > 40) return "Keep it under 40 characters"
-        if (profiles.find(clean) != null) return "There's already a profile called \"$clean\""
-        val created = profiles.profile(clean)
+        tasteNameProblem(clean)?.let { return it }
+        val created = profiles.setEmoji(profiles.profile(clean), emoji)
+        likesForNewTaste.takeIf { it.isNotEmpty() }?.let { profiles.mark(created, it, VideoState.LIKED) }
+        likesForNewTaste = emptyList()
         profileDialog = null
         switchProfile(created)
-        message = "Created \"$clean\". Like videos to give it a taste."
+        loadProfiles()
+        message = "Created ${created.label}. Like videos to give it a taste; they count in Everything too."
         return null
+    }
+
+    /** Renames the taste on screen and changes its emoji (Everything keeps its name). Returns why it couldn't, or null. */
+    fun editTaste(name: String, emoji: String?): String? {
+        var edited = profile
+        if (!edited.isEverything) {
+            val clean = name.trim()
+            tasteNameProblem(clean, except = edited)?.let { return it }
+            if (clean != edited.name) {
+                edited = profiles.rename(edited, clean)
+                settings.lastProfile = clean
+            }
+        }
+        edited = profiles.setEmoji(edited, emoji)
+        profile = edited
+        profileDialog = null
+        loadProfiles()
+        return null
+    }
+
+    /**
+     * A new taste from one of the topics of the taste on screen: its liked videos, named after it.
+     * Stays on this taste; Discover's chips switch.
+     */
+    fun makeTasteFrom(topic: forage.core.recommend.Cluster) {
+        val base = topic.label.replaceFirstChar { it.uppercase() }.take(40).trim()
+        var name = base
+        var n = 2
+        while (tasteNameProblem(name) != null) name = "${base.take(36)} ${n++}"
+        val ids = topic.videos.map { it.id }
+        launchQuiet {
+            val made = profiles.createWith(name, null, ids)
+            loadProfiles()
+            message = "Made the taste ${made.label} from ${ids.size} videos. Switch to it on Discover."
+        }
+    }
+
+    /** Likes [ids] for [taste] (another than the one on screen, say), and so in Everything too. */
+    fun likeInto(ids: List<PlatformId>, taste: ProfileRef) = launchQuiet {
+        profiles.mark(taste, ids, VideoState.LIKED)
+        if (taste.same(profile) || profile.isEverything) {
+            topicsCurrent = false
+            loadRows()
+            refreshPages()
+        }
+        loadProfiles()
+        fetchMissingDetails(ids)
+        message = "Liked for ${taste.label}"
     }
 
     /** Deletes the open profile and switches to another. The last profile can't be deleted. */
     fun deleteProfile() {
         val doomed = profile
-        val next = profiles.profiles().firstOrNull { it != doomed } ?: return
+        // Everything stays: it holds every like.
+        if (doomed.isEverything) return
+        val next = profiles.profiles().firstOrNull { it.isEverything } ?: profiles.profiles().firstOrNull { !it.same(doomed) } ?: return
         profileDialog = null
         switchProfile(next)
         launchQuiet {
@@ -2314,11 +2406,14 @@ class AppModel(
             loadProfiles()
         }
         closeAllVideos()
-        message = "Deleted \"${doomed.name}\". The library and watch later queue are unchanged."
+        message = "Deleted ${doomed.label}. Its likes stay in Everything; the library and watch later queue are unchanged."
     }
 
     private fun loadProfiles() {
-        profileList = profiles.profiles().map { it to profiles.entries(it, VideoState.LIKED).size }
+        // Everything first, then the tastes as made.
+        profileList = profiles.profiles().sortedBy { !it.isEverything }.map { it to profiles.entries(it, VideoState.LIKED).size }
+        // The one on screen as it's stored now (a name or emoji changed, here or on another device).
+        profileList.firstOrNull { it.first.same(profile) }?.first?.let { if (it != profile) profile = it }
     }
 
     /** The platforms links can be added from in this vault, for the add dialog. */
@@ -2924,6 +3019,42 @@ class AppModel(
     )
 
     /** Groups the profile into topics without running a whole Discover. */
+    /**
+     * Works out the topics of the taste on screen without saying so (for Home's card), once the
+     * recommendation model is loaded and where they aren't current. Quick: the likes' embeddings
+     * are stored. Nothing while a job runs, or with too few likes to group.
+     */
+    fun topicsQuietly() {
+        if (topicsCurrent || !models.embedderReady || job != null) return
+        val forTaste = profile
+        launchQuiet {
+            if (profiles.entries(forTaste, VideoState.LIKED).size < TOPIC_LIKES) return@launchQuiet
+            val found = runCatching { discoverer(embedder()).topics(forTaste) }.getOrNull() ?: return@launchQuiet
+            if (forTaste.same(profile) && !topicsCurrent) {
+                topics = found
+                topicsCurrent = true
+            }
+        }
+    }
+
+    /** The topic Your taste scrolls to as it opens (from a pick's reason), by name; null for the top. */
+    var focusTopic by mutableStateOf<String?>(null)
+
+    /** Your taste, at the topic called [label]. */
+    fun openTopic(label: String) {
+        focusTopic = label
+        openLibrary(LibraryView.TASTE)
+    }
+
+    /** Home's card said once what topics are. */
+    var tasteIntroShown by mutableStateOf(settings.tasteIntroShown)
+        private set
+
+    fun dismissTasteIntro() {
+        settings.tasteIntroShown = true
+        tasteIntroShown = true
+    }
+
     fun loadTopics() {
         val liked = profiles.entries(profile, VideoState.LIKED).map { it.video }
         if (liked.none { cache.video(it) != null }) {
@@ -3227,7 +3358,7 @@ class AppModel(
                 updatePage(id) { it.copy(playbackProblem = e.message ?: "It won't play here") }
                 return@launchQuiet
             }
-            updatePage(id) { it.copy(playback = playback) }
+            updatePage(id) { it.copy(playback = playback.copy(watchUrl = playback.watchUrl ?: source.watchUrl(id))) }
         }
     }
 
@@ -3795,6 +3926,9 @@ class AppModel(
         private const val AWAY_SECONDS = 15L
         /** Subscriptions are checked at most this often, unless asked. */
         private const val FEED_INTERVAL_MINUTES = 30L
+
+        /** Topics are worked out by themselves (for Home) from this many likes on. */
+        private const val TOPIC_LIKES = 5
 
         /** A creator's page asks for at most this many pages in a row that bring nothing to show. */
         private const val EMPTY_PAGES_IN_A_ROW = 5

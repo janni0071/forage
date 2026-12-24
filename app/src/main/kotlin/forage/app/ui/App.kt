@@ -127,6 +127,7 @@ fun scrollbarGap(): Dp = if (LocalCompact.current) 0.dp else 16.dp
 
 @Composable
 fun App(model: AppModel, onImport: () -> Unit, chrome: WindowChrome? = null) {
+    FollowTheDate()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 640.dp
         CompositionLocalProvider(LocalCompact provides compact, LocalShortScreen provides (maxHeight < 560.dp)) {

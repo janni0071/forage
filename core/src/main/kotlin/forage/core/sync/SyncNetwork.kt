@@ -75,6 +75,8 @@ object SyncProtocol {
             put("ts", c.ts)
             put("o", c.origin)
             put("v", c.values?.let(::JsonObject) ?: JsonNull)
+            // When each field changed, where they change on their own (older Forage ignores it).
+            c.fields?.let { f -> put("f", JsonObject(f.mapValues { JsonPrimitive(it.value) })) }
         }
     })
 
@@ -83,6 +85,7 @@ object SyncProtocol {
         Change(
             o["t"]!!.jsonPrimitive.content, o["k"]!!.jsonArray, o["ts"]!!.jsonPrimitive.long, o["o"]!!.jsonPrimitive.content,
             (o["v"] as? JsonObject)?.toMap(),
+            (o["f"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.long },
         )
     }.orEmpty()
 
